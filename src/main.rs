@@ -80,14 +80,15 @@ impl RustNote {
 }
 
 impl eframe::App for RustNote {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.shortcuts(ctx);
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = root.ctx().clone();
+        self.shortcuts(&ctx);
         match self.theme {
             Theme::Dark => ctx.set_visuals(egui::Visuals::dark()),
             Theme::Light => ctx.set_visuals(egui::Visuals::light()),
         }
 
-        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+        egui::Panel::top("menu").show(root, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
                     if ui.button("New  Ctrl+N").clicked() { self.new_tab(); ui.close(); }
@@ -110,7 +111,7 @@ impl eframe::App for RustNote {
             });
         });
 
-        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+        egui::Panel::top("tabs").show(root, |ui| {
             ui.horizontal_wrapped(|ui| {
                 let mut close = None;
                 for (index, tab) in self.tabs.iter().enumerate() {
@@ -123,7 +124,7 @@ impl eframe::App for RustNote {
             });
         });
 
-        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+        egui::Panel::bottom("status").show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.info);
                 ui.separator();
@@ -133,7 +134,7 @@ impl eframe::App for RustNote {
         });
 
         if self.search_open {
-            egui::TopBottomPanel::top("search").show(ctx, |ui| {
+            egui::Panel::top("search").show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Find:");
                     ui.text_edit_singleline(&mut self.query);
@@ -152,7 +153,7 @@ impl eframe::App for RustNote {
             });
         }
 
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(root, |ui| {
             let mut edited = self.active_doc().content();
             let lines = self.active_doc().line_count();
             egui::ScrollArea::both().show(ui, |ui| {
