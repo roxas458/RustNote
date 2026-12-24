@@ -19,6 +19,10 @@ struct RustNote {
     search_options: SearchOptions,
     match_index: Option<usize>,
     select_match: bool,
+    word_wrap: bool,
+    cursor: usize,
+    editor_buffer: String,
+    buffer_key: Option<(usize, u64)>,
 }
 
 impl Default for RustNote {
@@ -26,7 +30,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None,
         }
     }
 }
@@ -50,6 +54,7 @@ impl RustNote {
                     "font_size" => if let Ok(n) = value.parse::<f32>() { if n.is_finite() { self.font_size = n.clamp(10.0, 32.0); } },
                     "match_case" => self.search_options.match_case = value == "true",
                     "whole_word" => self.search_options.whole_word = value == "true",
+                    "word_wrap" => self.word_wrap = value == "true",
                     _ => {}
                 }
             }
@@ -59,9 +64,9 @@ impl RustNote {
     fn persist_preferences(&self) -> std::io::Result<()> {
         let Some(path) = Self::preferences_path() else { return Ok(()); };
         if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
-        std::fs::write(path, format!("theme={}\nline_numbers={}\nfont_size={}\nmatch_case={}\nwhole_word={}\n",
+        std::fs::write(path, format!("theme={}\nline_numbers={}\nfont_size={}\nmatch_case={}\nwhole_word={}\nword_wrap={}\n",
             if self.theme == Theme::Light { "light" } else { "dark" },
-            self.line_numbers, self.font_size, self.search_options.match_case, self.search_options.whole_word))
+            self.line_numbers, self.font_size, self.search_options.match_case, self.search_options.whole_word, self.word_wrap))
     }
 
     fn new_tab(&mut self) {
@@ -102,6 +107,7 @@ impl RustNote {
     }
 
     fn remove_tab(&mut self, index: usize) {
+        self.buffer_key = None;
         self.tabs.remove(index);
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
@@ -125,7 +131,7 @@ impl RustNote {
 impl eframe::App for RustNote {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
-        let previous_preferences = (self.theme, self.line_numbers, self.font_size, self.search_options);
+        let previous_preferences = (self.theme, self.line_numbers, self.font_size, self.search_options, self.word_wrap);
         self.shortcuts(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_confirmed && self.tabs.iter().any(|d| d.dirty) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -176,6 +182,7 @@ impl eframe::App for RustNote {
                 });
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.line_numbers, "Line numbers");
+                    ui.checkbox(&mut self.word_wrap, "Word wrap");
                     ui.add(egui::Slider::new(&mut self.font_size, 10.0..=32.0).text("Font size"));
                     if ui.selectable_label(self.theme == Theme::Dark, "Dark theme").clicked() { self.theme = Theme::Dark; ui.close(); }
                     if ui.selectable_label(self.theme == Theme::Light, "Light theme").clicked() { self.theme = Theme::Light; ui.close(); }
@@ -213,6 +220,10 @@ impl eframe::App for RustNote {
         egui::Panel::bottom("status").show(root, |ui| {
             ui.horizontal(|ui| {
                 ui.label(&self.info);
+                let rope = &self.active_doc().text;
+                let pos = self.cursor.min(rope.len_chars());
+                let line = rope.char_to_line(pos);
+                ui.label(format!("Ln {}, Col {}", line + 1, pos - rope.line_to_char(line) + 1));
                 ui.separator();
                 ui.label(format!("{} lines  •  {} chars  •  UTF-8",
                     self.active_doc().line_count(), self.active_doc().char_count()));
@@ -256,11 +267,16 @@ impl eframe::App for RustNote {
         }
 
         egui::CentralPanel::default().show(root, |ui| {
-            let mut edited = self.active_doc().content();
+            let key = (self.active, self.active_doc().revision);
+            if self.buffer_key != Some(key) {
+                self.editor_buffer = self.active_doc().content();
+                self.buffer_key = Some(key);
+            }
+            let mut edited = std::mem::take(&mut self.editor_buffer);
             let lines = self.active_doc().line_count();
-            egui::ScrollArea::both().show(ui, |ui| {
+            egui::ScrollArea::new([!self.word_wrap, true]).show(ui, |ui| {
                 ui.horizontal_top(|ui| {
-                    if self.line_numbers {
+                    if self.line_numbers && !self.word_wrap {
                         ui.label(egui::RichText::new(
                             (1..=lines).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
                         ).monospace().size(self.font_size).weak());
@@ -269,13 +285,15 @@ impl eframe::App for RustNote {
                     let mut output = egui::TextEdit::multiline(&mut edited)
                             .id(editor_id)
                             .font(egui::FontId::monospace(self.font_size))
-                            .code_editor()
-                            .desired_width(f32::INFINITY)
+                            .lock_focus(true)
+                            .desired_width(if self.word_wrap { ui.available_width() } else { f32::INFINITY })
                             .show(ui);
                     if output.response.changed() {
                         self.active_doc_mut().replace_content(&edited);
+                        self.buffer_key = Some((self.active, self.active_doc().revision));
                         self.match_index = None;
                     }
+                    if let Some(range) = output.cursor_range { self.cursor = range.primary.index; }
                     if self.select_match {
                         self.select_match = false;
                         if let Some(range) = matches(&edited, &self.query, self.search_options).get(self.match_index.unwrap_or(usize::MAX)) {
@@ -285,12 +303,14 @@ impl eframe::App for RustNote {
                                 egui::text::CCursor::new(start), egui::text::CCursor::new(end))));
                             output.state.store(ui.ctx(), output.response.id);
                             output.response.request_focus();
+                            self.cursor = end;
                         }
                     }
                 });
             });
+            self.editor_buffer = edited;
         });
-        if previous_preferences != (self.theme, self.line_numbers, self.font_size, self.search_options) {
+        if previous_preferences != (self.theme, self.line_numbers, self.font_size, self.search_options, self.word_wrap) {
             if let Err(error) = self.persist_preferences() { self.info = format!("Preferences save failed: {error}"); }
         }
     }
