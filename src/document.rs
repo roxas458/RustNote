@@ -1,5 +1,5 @@
 use ropey::Rope;
-use std::{fs, io, path::{Path, PathBuf}};
+use std::{collections::VecDeque, fs, io, path::{Path, PathBuf}};
 
 const HISTORY_LIMIT: usize = 100;
 
@@ -8,7 +8,7 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub text: Rope,
     pub dirty: bool,
-    undo: Vec<Rope>,
+    undo: VecDeque<Rope>,
     redo: Vec<Rope>,
     saved: Rope,
     pub revision: u64,
@@ -16,7 +16,7 @@ pub struct Document {
 
 impl Document {
     pub fn blank() -> Self {
-        Self { path: None, text: Rope::new(), dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::new(), revision: 0 }
+        Self { path: None, text: Rope::new(), dirty: false, undo: VecDeque::new(), redo: Vec::new(), saved: Rope::new(), revision: 0 }
     }
 
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
@@ -24,7 +24,7 @@ impl Document {
         let text = Rope::from_reader(io::BufReader::new(fs::File::open(path)?))?;
         Ok(Self {
             path: Some(path.to_path_buf()), text: text.clone(),
-            dirty: false, undo: Vec::new(), redo: Vec::new(), saved: text, revision: 0,
+            dirty: false, undo: VecDeque::new(), redo: Vec::new(), saved: text, revision: 0,
         })
     }
 
@@ -37,16 +37,16 @@ impl Document {
     pub fn content(&self) -> String { self.text.to_string() }
 
     pub fn replace_content(&mut self, value: &str) {
-        if self.text.len_bytes() == value.len() && self.text.chars().eq(value.chars()) { return; }
         let prefix = self.text.chars().zip(value.chars()).take_while(|(a, b)| a == b).count();
         let old_len = self.text.len_chars();
+        if prefix == old_len && self.text.len_bytes() == value.len() { return; }
         let new_len = value.chars().count();
         let suffix = self.text.chars_at(old_len).reversed().zip(value.chars().rev())
             .take(old_len.min(new_len) - prefix).take_while(|(a, b)| a == b).count();
         let start = value.char_indices().nth(prefix).map_or(value.len(), |(i, _)| i);
         let end = value.char_indices().nth(new_len - suffix).map_or(value.len(), |(i, _)| i);
-        self.undo.push(self.text.clone());
-        if self.undo.len() > HISTORY_LIMIT { self.undo.remove(0); }
+        self.undo.push_back(self.text.clone());
+        if self.undo.len() > HISTORY_LIMIT { self.undo.pop_front(); }
         self.redo.clear();
         self.text.remove(prefix..old_len - suffix);
         self.text.insert(prefix, &value[start..end]);
@@ -55,7 +55,7 @@ impl Document {
     }
 
     pub fn undo(&mut self) -> bool {
-        let Some(previous) = self.undo.pop() else { return false; };
+        let Some(previous) = self.undo.pop_back() else { return false; };
         self.redo.push(std::mem::replace(&mut self.text, previous));
         self.revision = self.revision.wrapping_add(1);
         self.dirty = self.text != self.saved;
@@ -64,7 +64,7 @@ impl Document {
 
     pub fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else { return false; };
-        self.undo.push(std::mem::replace(&mut self.text, next));
+        self.undo.push_back(std::mem::replace(&mut self.text, next));
         self.revision = self.revision.wrapping_add(1);
         self.dirty = self.text != self.saved;
         true
