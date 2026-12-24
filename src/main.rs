@@ -427,5 +427,5 @@ fn main() -> eframe::Result {
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
-    eframe::run_native("RustNote", options, Box::new(|_| { let mut app = RustNote::default(); app.load_preferences(); Ok(Box::new(app)) }))
+    eframe::run_native("RustNote", options, Box::new(|_| { let mut app = RustNote::default(); app.load_preferences(); for arg in std::env::args_os().skip(1) { let path = std::path::PathBuf::from(arg); match Document::open(&path) { Ok(doc) => { if app.tabs.len() == 1 && app.tabs[0].path.is_none() && !app.tabs[0].dirty { app.tabs[0] = doc; } else { app.tabs.push(doc); } app.active = app.tabs.len() - 1; }, Err(error) => app.info = format!("Open failed: {error}"), } } Ok(Box::new(app)) }))
 }
