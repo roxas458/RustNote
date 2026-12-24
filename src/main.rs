@@ -347,7 +347,7 @@ impl eframe::App for RustNote {
                         self.buffer_key = Some((self.active, self.active_doc().revision));
                         self.match_index = None;
                     }
-                    if let Some(range) = output.cursor_range { self.cursor = range.primary.index; }
+                    if let Some(range) = output.cursor_range { self.cursor = range.primary.index.into(); }
                     if self.select_match {
                         self.select_match = false;
                         if let Some(range) = self.search_ranges.get(self.match_index.unwrap_or(usize::MAX)) {
