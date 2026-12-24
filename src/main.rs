@@ -25,6 +25,7 @@ struct RustNote {
     buffer_key: Option<(usize, u64)>,
     search_key: Option<(usize, u64, String, SearchOptions)>,
     search_ranges: Vec<std::ops::Range<usize>>,
+    layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
 }
 
 impl Default for RustNote {
@@ -32,7 +33,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(),
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None,
         }
     }
 }
@@ -292,6 +293,8 @@ impl eframe::App for RustNote {
             let options = self.search_options;
             let font = egui::FontId::monospace(self.font_size);
             let wrap = self.word_wrap;
+            let mut local_cache = self.layout_cache.take();
+            let layout_cache = &mut local_cache;
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
                 let mut job = egui::text::LayoutJob::default();
                 job.wrap.max_width = if wrap { width } else { f32::INFINITY };
@@ -299,9 +302,12 @@ impl eframe::App for RustNote {
                 let highlight = egui::TextFormat { background: egui::Color32::from_rgb(240, 190, 65), color: egui::Color32::BLACK, ..normal.clone() };
                 let text = text.as_str();
                 let mut offset = 0;
-                for range in matches(text, &query, options) {
+                if !layout_cache.as_ref().is_some_and(|(t, q, o, _)| t == text && q == &query && *o == options) {
+                    *layout_cache = Some((text.to_owned(), query.clone(), options, matches(text, &query, options)));
+                }
+                for range in &layout_cache.as_ref().expect("layout cache initialized").3 {
                     job.append(&text[offset..range.start], 0.0, normal.clone());
-                    job.append(&text[range.clone()], 0.0, highlight.clone());
+                    job.append(&text[range.start..range.end], 0.0, highlight.clone());
                     offset = range.end;
                 }
                 job.append(&text[offset..], 0.0, normal);
@@ -357,6 +363,7 @@ impl eframe::App for RustNote {
                 });
             });
             self.editor_buffer = edited;
+            self.layout_cache = local_cache;
         });
         if previous_preferences != (self.theme, self.line_numbers, self.font_size, self.search_options, self.word_wrap) {
             if let Err(error) = self.persist_preferences() { self.info = format!("Preferences save failed: {error}"); }
