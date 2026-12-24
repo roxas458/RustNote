@@ -54,6 +54,21 @@ impl Document {
         self.dirty = self.text != self.saved;
     }
 
+    /// Replace a character range without flattening the document.
+    pub fn replace_range(&mut self, range: std::ops::Range<usize>, value: &str) -> bool {
+        if range.start > range.end || range.end > self.text.len_chars() { return false; }
+        if self.text.slice(range.clone()).chars().eq(value.chars()) { return false; }
+        self.undo.push_back(self.text.clone());
+        if self.undo.len() > HISTORY_LIMIT { self.undo.pop_front(); }
+        self.redo.clear();
+        let start = range.start;
+        self.text.remove(range);
+        self.text.insert(start, value);
+        self.revision = self.revision.wrapping_add(1);
+        self.dirty = self.text != self.saved;
+        true
+    }
+
     pub fn undo(&mut self) -> bool {
         let Some(previous) = self.undo.pop_back() else { return false; };
         self.redo.push(std::mem::replace(&mut self.text, previous));
@@ -115,6 +130,18 @@ mod tests {
         assert_eq!(d.content(), "abc猫xyz");
         d.replace_content("");
         assert_eq!(d.content(), "");
+    }
+    #[test]
+    fn range_edit_preserves_surrounding_unicode() {
+        let mut d = Document::blank();
+        d.replace_content("abc猫xyz");
+        assert!(d.replace_range(3..4, "🌍"));
+        assert_eq!(d.content(), "abc🌍xyz");
+        assert!(d.undo());
+        assert_eq!(d.content(), "abc猫xyz");
+        assert!(d.redo());
+        assert_eq!(d.content(), "abc🌍xyz");
+        assert!(!d.replace_range(100..101, "x"));
     }
     #[test]
     fn unicode_lines() {
