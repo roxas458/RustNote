@@ -65,89 +65,53 @@ impl RustNote {
                 self.virtual_preview = false;
             }
         }
-        ui.checkbox(&mut self.virtual_preview, "Continuous preview (read-only)");
-        if self.virtual_preview {
-            let font = egui::FontId::monospace(self.font_size);
-            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-            let mut selected = None;
-            let mut clicked = None;
-            let selection = self.global_selection.range(&self.active_doc().text);
-            egui::ScrollArea::both().id_salt(("large_preview", self.active))
-                .auto_shrink([false, false])
-                .show_rows(ui, row_height, total, |ui, rows| {
-                    for line in rows {
-                        let slice = self.active_doc().text.line(line);
-                        // Bound preview allocations even for extremely long logical lines.
-                        let truncated = slice.len_chars() > 4096;
-                        let text = slice.slice(..slice.len_chars().min(4096)).to_string();
-                        ui.horizontal(|ui| {
-                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                            if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
-                            let label = if truncated { format!("{}…", text.trim_end_matches(['\r', '\n'])) } else { text.trim_end_matches(['\r', '\n']).to_owned() };
-                            let start = self.active_doc().text.line_to_char(line);
-                            let end = start + slice.len_chars();
-                            let response = ui.selectable_label(selection.start < end && selection.end > start, egui::RichText::new(label).font(font.clone()));
-                            if response.clicked() { clicked = Some((start, end, ui.input(|i| i.modifiers.shift))); }
-                            if response.double_clicked() { selected = Some(line); }
-                        });
-                    }
-                });
-            if let Some((start, end, extend)) = clicked {
-                if !extend { self.global_selection.anchor = start; }
-                self.global_selection.cursor = end;
-                self.cursor = end;
-            }
-            let cut = ui.button("Cut selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::X));
-            if cut || ui.button("Copy selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
-                let range = self.global_selection.range(&self.active_doc().text);
-                ui.ctx().copy_text(self.active_doc().text.slice(range.clone()).to_string());
-                if cut && !range.is_empty() {
-                    let start = range.start;
-                    self.active_doc_mut().replace_range(range, "");
-                    self.global_selection.anchor = start;
-                    self.global_selection.cursor = start;
-                    self.cursor = start;
-                }
-            }
-            if let Some(line) = selected {
-                self.virtual_first = line;
-                self.cursor = self.active_doc().text.line_to_char(line);
-                self.virtual_preview = false;
-            }
-            return;
-        }
-        let count = 200_usize;
-        let max_first = total.saturating_sub(1);
-        self.virtual_first = self.virtual_first.min(max_first);
-        ui.horizontal(|ui| {
-            ui.label("Large file mode — edit a window of 200 lines");
-            if ui.button("Previous").clicked() { self.virtual_first = self.virtual_first.saturating_sub(count); }
-            if ui.button("Next").clicked() { self.virtual_first = self.virtual_first.saturating_add(count).min(max_first); }
-        });
-        ui.add(egui::Slider::new(&mut self.virtual_first, 0..=max_first).text("First line (zero-based)"));
-        let window = rustnote::viewport::ViewportWindow::new(&self.active_doc().text, self.virtual_first, count, 0);
-        ui.label(format!("Lines {}–{} of {}", window.lines.start + 1, window.lines.end, total));
-        let mut edited = window.text.clone();
         let font = egui::FontId::monospace(self.font_size);
-        let id = ui.make_persistent_id(("virtual_editor", self.active, self.virtual_first));
-        let height = ui.available_height();
-        egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| {
-            let output = egui::TextEdit::multiline(&mut edited)
-                .id(id).font(font).frame(egui::Frame::NONE)
-                .min_size(egui::vec2(ui.available_width(), height))
-                .desired_width(f32::INFINITY).show(ui);
-            if output.response.changed() {
-                self.active_doc_mut().replace_range(window.chars.clone(), &edited);
-            }
-            if let Some(range) = output.cursor_range {
-                let local: usize = range.primary.index.into();
-                let anchor: usize = range.secondary.index.into();
-                let len = self.active_doc().text.len_chars();
-                self.cursor = (window.chars.start + local).min(len);
-                self.global_selection.cursor = self.cursor;
-                self.global_selection.anchor = (window.chars.start + anchor).min(len);
+        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let mut edit = None;
+        let mut cursor = None;
+        let active_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
+        let mut scroll = egui::ScrollArea::both().id_salt(("virtual_edit", self.active)).auto_shrink([false, false]);
+        if !self.virtual_preview {
+            scroll = scroll.vertical_scroll_offset(self.virtual_first as f32 * (row_height + ui.spacing().item_spacing.y));
+            self.virtual_preview = true;
+        }
+        scroll.show_rows(ui, row_height, total, |ui, rows| {
+            for line in rows {
+                let rope = &self.active_doc().text;
+                let start = rope.line_to_char(line);
+                let slice = rope.line(line);
+                let end = start + slice.len_chars();
+                let mut value = slice.slice(..slice.len_chars().min(4096)).to_string();
+                let suffix = if value.ends_with("\r\n") { "\r\n" } else if value.ends_with('\n') { "\n" } else { "" };
+                value.truncate(value.len() - suffix.len());
+                let truncated = slice.len_chars() > 4096;
+                ui.horizontal(|ui| {
+                    if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
+                    let id = ui.make_persistent_id(("virtual_line", self.active, line));
+                    let output = egui::TextEdit::singleline(&mut value).id(id).font(font.clone())
+                        .frame(egui::Frame::NONE).desired_width(ui.available_width().max(200.0))
+                        .interactive(!truncated).show(ui);
+                    if output.response.changed() {
+                        edit = Some((start..end, format!("{value}{suffix}")));
+                    }
+                    if output.response.has_focus() || (line == active_line && output.response.clicked()) {
+                        if let Some(range) = output.cursor_range {
+                            let primary: usize = range.primary.index.into();
+                            let secondary: usize = range.secondary.index.into();
+                            cursor = Some((start + primary, start + secondary));
+                        }
+                    }
+                    if truncated { ui.label("Long line — use full editor"); }
+                });
             }
         });
+        if let Some((range, value)) = edit { self.active_doc_mut().replace_range(range, &value); }
+        if let Some((primary, secondary)) = cursor {
+            let len = self.active_doc().text.len_chars();
+            self.cursor = primary.min(len);
+            self.global_selection.cursor = self.cursor;
+            self.global_selection.anchor = secondary.min(len);
+        }
     }
 
     fn refresh_search(&mut self) {
