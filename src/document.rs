@@ -8,14 +8,14 @@ pub struct Document {
     pub path: Option<PathBuf>,
     pub text: Rope,
     pub dirty: bool,
-    undo: Vec<String>,
-    redo: Vec<String>,
-    saved: String,
+    undo: Vec<Rope>,
+    redo: Vec<Rope>,
+    saved: Rope,
 }
 
 impl Document {
     pub fn blank() -> Self {
-        Self { path: None, text: Rope::new(), dirty: false, undo: Vec::new(), redo: Vec::new(), saved: String::new() }
+        Self { path: None, text: Rope::new(), dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::new() }
     }
 
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
@@ -23,7 +23,7 @@ impl Document {
         let data = fs::read_to_string(path)?;
         Ok(Self {
             path: Some(path.to_path_buf()), text: Rope::from_str(&data),
-            dirty: false, undo: Vec::new(), redo: Vec::new(), saved: data,
+            dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::from_str(&data),
         })
     }
 
@@ -36,28 +36,33 @@ impl Document {
     pub fn content(&self) -> String { self.text.to_string() }
 
     pub fn replace_content(&mut self, value: &str) {
-        let old = self.content();
-        if old == value { return; }
-        self.undo.push(old);
+        if self.text.len_bytes() == value.len() && self.text.chars().eq(value.chars()) { return; }
+        let prefix = self.text.chars().zip(value.chars()).take_while(|(a, b)| a == b).count();
+        let old_len = self.text.len_chars();
+        let new_len = value.chars().count();
+        let suffix = self.text.chars_at(old_len).reversed().zip(value.chars().rev())
+            .take(old_len.min(new_len) - prefix).take_while(|(a, b)| a == b).count();
+        let start = value.char_indices().nth(prefix).map_or(value.len(), |(i, _)| i);
+        let end = value.char_indices().nth(new_len - suffix).map_or(value.len(), |(i, _)| i);
+        self.undo.push(self.text.clone());
         if self.undo.len() > HISTORY_LIMIT { self.undo.remove(0); }
         self.redo.clear();
-        self.text = Rope::from_str(value);
-        self.dirty = value != self.saved;
+        self.text.remove(prefix..old_len - suffix);
+        self.text.insert(prefix, &value[start..end]);
+        self.dirty = self.text != self.saved;
     }
 
     pub fn undo(&mut self) -> bool {
         let Some(previous) = self.undo.pop() else { return false; };
-        self.redo.push(self.content());
-        self.text = Rope::from_str(&previous);
-        self.dirty = previous != self.saved;
+        self.redo.push(std::mem::replace(&mut self.text, previous));
+        self.dirty = self.text != self.saved;
         true
     }
 
     pub fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else { return false; };
-        self.undo.push(self.content());
-        self.text = Rope::from_str(&next);
-        self.dirty = next != self.saved;
+        self.undo.push(std::mem::replace(&mut self.text, next));
+        self.dirty = self.text != self.saved;
         true
     }
 
@@ -68,10 +73,11 @@ impl Document {
 
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref();
-        let value = self.content();
-        fs::write(path, &value)?;
+        let mut file = io::BufWriter::new(fs::File::create(path)?);
+        self.text.write_to(&mut file)?;
+        io::Write::flush(&mut file)?;
         self.path = Some(path.to_path_buf());
-        self.saved = value;
+        self.saved = self.text.clone();
         self.dirty = false;
         Ok(())
     }
@@ -92,6 +98,19 @@ mod tests {
         assert_eq!(d.content(), "Hello");
         assert!(d.redo());
         assert_eq!(d.content(), "Привет");
+    }
+    #[test]
+    fn incremental_unicode_history() {
+        let mut d = Document::blank();
+        d.replace_content("abc🌍xyz");
+        d.replace_content("abc猫xyz");
+        assert_eq!(d.content(), "abc猫xyz");
+        assert!(d.undo());
+        assert_eq!(d.content(), "abc🌍xyz");
+        assert!(d.redo());
+        assert_eq!(d.content(), "abc猫xyz");
+        d.replace_content("");
+        assert_eq!(d.content(), "");
     }
     #[test]
     fn unicode_lines() {
