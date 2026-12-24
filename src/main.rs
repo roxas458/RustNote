@@ -1,3 +1,5 @@
+#![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
+
 use eframe::egui;
 use rustnote::{document::Document, search::{matches, replace_with_options, SearchOptions}};
 
@@ -223,9 +225,11 @@ impl eframe::App for RustNote {
             ui.horizontal_wrapped(|ui| {
                 let mut close = None;
                 for (index, tab) in self.tabs.iter().enumerate() {
-                    let title = format!("{}{}", tab.title(), if tab.dirty { " ●" } else { "" });
-                    if ui.selectable_label(index == self.active, title).clicked() { self.active = index; }
-                    if ui.small_button("×").clicked() { close = Some(index); }
+                    let title = format!("{}{}", tab.title(), if tab.dirty { " *" } else { "" });
+                    ui.group(|ui| {
+                        if ui.selectable_label(index == self.active, title).clicked() { self.active = index; }
+                        if ui.small_button("x").on_hover_text("Close tab").clicked() { close = Some(index); }
+                    });
                 }
                 if ui.button("+").clicked() { self.new_tab(); }
                 if let Some(index) = close { self.close_tab(index); }
@@ -313,20 +317,40 @@ impl eframe::App for RustNote {
                 job.append(&text[offset..], 0.0, normal);
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
-            egui::ScrollArea::new([!self.word_wrap, true]).show(ui, |ui| {
+            let editor_height = ui.available_height();
+            egui::ScrollArea::new([!self.word_wrap, true]).auto_shrink([false, false]).show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     let gutter = if self.line_numbers {
                         let width = (self.active_doc().line_count().to_string().len() as f32 + 2.0) * self.font_size;
                         Some(ui.allocate_space(egui::vec2(width, 0.0)).1)
                     } else { None };
                     let editor_id = ui.make_persistent_id(("editor", self.active));
+                    let row_background = ui.painter().add(egui::Shape::Noop);
                     let mut output = egui::TextEdit::multiline(&mut edited)
+                            .frame(false)
+                            .min_size(egui::vec2(ui.available_width(), editor_height))
                             .id(editor_id)
                             .font(egui::FontId::monospace(self.font_size))
                             .lock_focus(true)
                             .layouter(&mut layouter)
                             .desired_width(if self.word_wrap { ui.available_width() } else { f32::INFINITY })
                             .show(ui);
+                    let current_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
+                    let mut logical_line = 0;
+                    let mut highlight_rect = egui::Rect::NOTHING;
+                    for row in &output.galley.rows {
+                        if logical_line == current_line {
+                            let y = output.galley_pos.y + row.pos.y;
+                            highlight_rect = highlight_rect.union(egui::Rect::from_min_max(
+                                egui::pos2(output.response.rect.left(), y),
+                                egui::pos2(output.response.rect.right(), y + self.font_size + 3.0)));
+                        }
+                        if row.ends_with_newline { logical_line += 1; }
+                    }
+                    if highlight_rect.is_positive() {
+                        let color = if self.theme == Theme::Dark { egui::Color32::from_rgb(39, 43, 48) } else { egui::Color32::from_rgb(225, 235, 245) };
+                        ui.painter().set(row_background, egui::Shape::rect_filled(highlight_rect, 0.0, color));
+                    }
                     if let Some(gutter) = gutter {
                         let clip = ui.clip_rect();
                         let mut line = 1;
@@ -374,10 +398,26 @@ impl eframe::App for RustNote {
     }
 }
 
+fn app_icon() -> egui::IconData {
+    let mut rgba = Vec::with_capacity(64 * 64 * 4);
+    for y in 0..64 {
+        for x in 0..64 {
+            let pixel = if !(4..60).contains(&x) || !(4..60).contains(&y) { [0, 0, 0, 0] }
+            else if (14..50).contains(&x) && (10..54).contains(&y) {
+                if (21..43).contains(&x) && ((22..25).contains(&y) || (30..33).contains(&y) || (38..41).contains(&y)) { [39, 76, 100, 255] }
+                else { [235, 242, 248, 255] }
+            } else { [28, 112, 145, 255] };
+            rgba.extend_from_slice(&pixel);
+        }
+    }
+    egui::IconData { rgba, width: 64, height: 64 }
+}
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("RustNote")
+            .with_icon(app_icon())
             .with_inner_size([1040.0, 720.0])
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
