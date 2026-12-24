@@ -68,7 +68,7 @@ impl RustNote {
         ui.checkbox(&mut self.virtual_preview, "Continuous preview (read-only)");
         if self.virtual_preview {
             let font = egui::FontId::monospace(self.font_size);
-            let row_height = self.font_size + 5.0;
+            let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
             let mut selected = None;
             let mut clicked = None;
             let selection = self.global_selection.range(&self.active_doc().text);
@@ -81,6 +81,7 @@ impl RustNote {
                         let truncated = slice.len_chars() > 4096;
                         let text = slice.slice(..slice.len_chars().min(4096)).to_string();
                         ui.horizontal(|ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                             if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
                             let label = if truncated { format!("{}…", text.trim_end_matches(['\r', '\n'])) } else { text.trim_end_matches(['\r', '\n']).to_owned() };
                             let start = self.active_doc().text.line_to_char(line);
@@ -96,7 +97,7 @@ impl RustNote {
                 self.global_selection.cursor = end;
                 self.cursor = end;
             }
-            if ui.button("Copy selected lines").clicked() {
+            if ui.button("Copy selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
                 let range = self.global_selection.range(&self.active_doc().text);
                 ui.ctx().copy_text(self.active_doc().text.slice(range).to_string());
             }
