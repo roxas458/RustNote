@@ -29,12 +29,6 @@ struct RustNote {
     search_ranges: Vec<std::ops::Range<usize>>,
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
     applied_theme: Option<Theme>,
-    virtual_cache: Option<((usize, u64, usize, usize), rustnote::viewport::ViewportWindow)>,
-    virtual_first: usize,
-    virtual_tab: Option<usize>,
-    virtual_preview: bool,
-    global_selection: rustnote::viewport::GlobalSelection,
-    large_search: Vec<std::ops::Range<usize>>,
 }
 
 impl Default for RustNote {
@@ -42,101 +36,15 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_cache: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(), large_search: Vec::new(),
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None,
         }
     }
 }
 
 impl RustNote {
-    fn virtual_editor(&mut self, ui: &mut egui::Ui) {
-        if self.virtual_tab != Some(self.active) {
-            self.virtual_cache = None;
-            self.virtual_first = 0;
-            self.global_selection = Default::default();
-            self.virtual_preview = true;
-            self.virtual_tab = Some(self.active);
-        }
-        let total = self.active_doc().line_count();
-        if self.select_match {
-            self.select_match = false;
-            if let Some(range) = self.match_index.and_then(|i| self.large_search.get(i)).cloned() {
-                self.virtual_first = self.active_doc().text.char_to_line(range.start);
-                self.cursor = range.start;
-                self.global_selection.anchor = range.start;
-                self.global_selection.cursor = range.end;
-                self.virtual_preview = false;
-            }
-        }
-        // Use a multiline viewport so native selection, paste and newline editing
-        // work across logical lines without flattening the entire document.
-        let font = egui::FontId::monospace(self.font_size);
-        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font)) + ui.spacing().item_spacing.y;
-        let count = ((ui.available_height() / row_height).ceil() as usize + 64).max(64);
-        let mut first = self.virtual_first.min(total.saturating_sub(1));
-        ui.horizontal(|ui| {
-            ui.label("Large document");
-            ui.add(egui::Slider::new(&mut first, 0..=total.saturating_sub(1)).text("First line"));
-        });
-        if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| ui.max_rect().contains(p))) {
-            let delta = ui.input(|i| i.smooth_scroll_delta.y);
-            if delta.abs() >= row_height {
-                let steps = (delta.abs() / row_height).ceil() as usize;
-                first = if delta > 0.0 { first.saturating_sub(steps) } else { first.saturating_add(steps).min(total.saturating_sub(1)) };
-            }
-        }
-        self.virtual_first = first;
-        let key = (self.active, self.active_doc().revision, first, count);
-        if self.virtual_cache.as_ref().map(|(k, _)| *k) != Some(key) {
-            let window = rustnote::viewport::ViewportWindow::new(&self.active_doc().text, first, count, 0);
-            self.virtual_cache = Some((key, window));
-        }
-        let (_, window) = self.virtual_cache.take().expect("viewport initialized");
-        let mut value = window.text.clone();
-        let id = ui.make_persistent_id(("virtual_multiline", self.active, first));
-        let height = ui.available_height();
-        let wrap = self.word_wrap;
-        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
-            let mut job = egui::text::LayoutJob::default();
-            job.wrap.max_width = if wrap { width } else { f32::INFINITY };
-            job.append(text.as_str(), 0.0, egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() });
-            ui.fonts_mut(|fonts| fonts.layout_job(job))
-        };
-        let mut cursor = None;
-        egui::ScrollArea::new([!wrap, true]).auto_shrink([false, false]).show(ui, |ui| {
-            ui.label(format!("Lines {}–{} / {}", first + 1, window.lines.end, total));
-            let output = egui::TextEdit::multiline(&mut value).id(id)
-                .frame(egui::Frame::NONE).layouter(&mut layouter)
-                .min_size(egui::vec2(ui.available_width(), height)).desired_width(f32::INFINITY).show(ui);
-            if let Some(range) = output.cursor_range {
-                let primary: usize = range.primary.index.into();
-                let secondary: usize = range.secondary.index.into();
-                cursor = Some((window.chars.start + primary, window.chars.start + secondary));
-            }
-        });
-        if value != window.text {
-            self.active_doc_mut().replace_range(window.chars, &value);
-        } else {
-            self.virtual_cache = Some((key, window));
-        }
-        if let Some((primary, secondary)) = cursor {
-            let len = self.active_doc().text.len_chars();
-            self.cursor = primary.min(len);
-            self.global_selection.cursor = self.cursor;
-            self.global_selection.anchor = secondary.min(len);
-        }
-    }
-
     fn refresh_search(&mut self) {
         let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options, self.word_wrap);
         if self.search_key.as_ref() != Some(&key) {
-            self.large_search.clear();
-            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 {
-                self.large_search = rustnote::search::rope_line_matches(&self.active_doc().text, &self.query, self.search_options);
-                self.search_ranges.clear();
-                self.search_key = Some(key);
-                self.match_index = None;
-                return;
-            }
             self.search_ranges = if self.query.is_empty() { Vec::new() } else {
                 matches(&self.active_doc().content(), &self.query, self.search_options)
             };
@@ -223,7 +131,6 @@ impl RustNote {
     fn remove_tab(&mut self, index: usize) {
         self.buffer_key = None;
         self.search_key = None;
-        self.virtual_tab = None;
         self.tabs.remove(index);
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
@@ -376,7 +283,7 @@ impl eframe::App for RustNote {
                         | ui.checkbox(&mut self.search_options.whole_word, "Whole word").changed();
                     if changed { self.match_index = None; }
                     self.refresh_search();
-                    let count = if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 { self.large_search.len() } else { self.search_ranges.len() };
+                    let count = self.search_ranges.len();
                     self.match_index = self.match_index.filter(|&i| i < count);
                     if count > 0 {
                         if ui.button("Previous").clicked() {
@@ -394,13 +301,6 @@ impl eframe::App for RustNote {
         }
 
         egui::CentralPanel::default().show(root, |ui| {
-            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 {
-                self.editor_buffer = String::new();
-                self.buffer_key = None;
-                self.layout_cache = None;
-                self.virtual_editor(ui);
-                return;
-            }
             let key = (self.active, self.active_doc().revision);
             if self.buffer_key != Some(key) {
                 self.editor_buffer = self.active_doc().content();
