@@ -33,3 +33,41 @@ mod tests {
         assert_eq!(window_text(&rope, 4..4), "");
     }
 }
+
+#[derive(Debug)]
+pub struct ViewportWindow {
+    pub lines: Range<usize>,
+    pub chars: Range<usize>,
+    pub text: String,
+}
+
+impl ViewportWindow {
+    pub fn new(rope: &Rope, first: usize, count: usize, overscan: usize) -> Self {
+        let lines = visible_lines(rope.len_lines(), first, count, overscan);
+        let chars = rope.line_to_char(lines.start)..rope.line_to_char(lines.end);
+        let text = rope.slice(chars.clone()).to_string();
+        Self { lines, chars, text }
+    }
+
+    pub fn global_cursor(&self, local: usize) -> usize {
+        self.chars.start + local.min(self.chars.end - self.chars.start)
+    }
+
+    pub fn local_cursor(&self, global: usize) -> Option<usize> {
+        (self.chars.start..=self.chars.end).contains(&global).then(|| global - self.chars.start)
+    }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+    #[test]
+    fn cursor_mapping_uses_chars_not_bytes() {
+        let rope = Rope::from_str("abc\n猫🌍\nlast");
+        let window = ViewportWindow::new(&rope, 1, 1, 0);
+        assert_eq!(window.text, "猫🌍\n");
+        assert_eq!(window.global_cursor(2), 6);
+        assert_eq!(window.local_cursor(6), Some(2));
+        assert_eq!(window.local_cursor(0), None);
+    }
+}
