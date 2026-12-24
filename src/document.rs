@@ -11,19 +11,20 @@ pub struct Document {
     undo: Vec<Rope>,
     redo: Vec<Rope>,
     saved: Rope,
+    pub revision: u64,
 }
 
 impl Document {
     pub fn blank() -> Self {
-        Self { path: None, text: Rope::new(), dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::new() }
+        Self { path: None, text: Rope::new(), dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::new(), revision: 0 }
     }
 
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
-        let data = fs::read_to_string(path)?;
+        let text = Rope::from_reader(io::BufReader::new(fs::File::open(path)?))?;
         Ok(Self {
-            path: Some(path.to_path_buf()), text: Rope::from_str(&data),
-            dirty: false, undo: Vec::new(), redo: Vec::new(), saved: Rope::from_str(&data),
+            path: Some(path.to_path_buf()), text: text.clone(),
+            dirty: false, undo: Vec::new(), redo: Vec::new(), saved: text, revision: 0,
         })
     }
 
@@ -49,12 +50,14 @@ impl Document {
         self.redo.clear();
         self.text.remove(prefix..old_len - suffix);
         self.text.insert(prefix, &value[start..end]);
+        self.revision = self.revision.wrapping_add(1);
         self.dirty = self.text != self.saved;
     }
 
     pub fn undo(&mut self) -> bool {
         let Some(previous) = self.undo.pop() else { return false; };
         self.redo.push(std::mem::replace(&mut self.text, previous));
+        self.revision = self.revision.wrapping_add(1);
         self.dirty = self.text != self.saved;
         true
     }
@@ -62,6 +65,7 @@ impl Document {
     pub fn redo(&mut self) -> bool {
         let Some(next) = self.redo.pop() else { return false; };
         self.undo.push(std::mem::replace(&mut self.text, next));
+        self.revision = self.revision.wrapping_add(1);
         self.dirty = self.text != self.saved;
         true
     }
