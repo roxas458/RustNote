@@ -25,7 +25,7 @@ struct RustNote {
     cursor: usize,
     editor_buffer: String,
     buffer_key: Option<(usize, u64)>,
-    search_key: Option<(usize, u64, String, SearchOptions)>,
+    search_key: Option<(usize, u64, String, SearchOptions, bool)>,
     search_ranges: Vec<std::ops::Range<usize>>,
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
     applied_theme: Option<Theme>,
@@ -51,6 +51,7 @@ impl RustNote {
         if self.virtual_tab != Some(self.active) {
             self.virtual_first = 0;
             self.global_selection = Default::default();
+            self.virtual_preview = true;
             self.virtual_tab = Some(self.active);
         }
         let total = self.active_doc().line_count();
@@ -107,7 +108,7 @@ impl RustNote {
             return;
         }
         let count = 200_usize;
-        let max_first = total.saturating_sub(count);
+        let max_first = total.saturating_sub(1);
         self.virtual_first = self.virtual_first.min(max_first);
         ui.horizontal(|ui| {
             ui.label("Large file mode — edit a window of 200 lines");
@@ -131,13 +132,17 @@ impl RustNote {
             }
             if let Some(range) = output.cursor_range {
                 let local: usize = range.primary.index.into();
-                self.cursor = (window.chars.start + local).min(self.active_doc().text.len_chars());
+                let anchor: usize = range.secondary.index.into();
+                let len = self.active_doc().text.len_chars();
+                self.cursor = (window.chars.start + local).min(len);
+                self.global_selection.cursor = self.cursor;
+                self.global_selection.anchor = (window.chars.start + anchor).min(len);
             }
         });
     }
 
     fn refresh_search(&mut self) {
-        let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options);
+        let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options, self.word_wrap);
         if self.search_key.as_ref() != Some(&key) {
             self.large_search.clear();
             if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap {
