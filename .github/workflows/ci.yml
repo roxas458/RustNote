@@ -26,6 +26,8 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Release build
         run: cargo build --release
+      - name: Large file benchmarks
+        run: cargo test --release --test performance -- --ignored --nocapture
       - name: Package Windows portable
         if: runner.os == 'Windows'
         shell: pwsh
