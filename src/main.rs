@@ -69,6 +69,7 @@ impl RustNote {
         let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
         let mut edit = None;
         let mut cursor = None;
+        let mut split = None;
         let active_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
         let mut scroll = egui::ScrollArea::both().id_salt(("virtual_edit", self.active)).auto_shrink([false, false]);
         if !self.virtual_preview {
@@ -94,6 +95,12 @@ impl RustNote {
                     if output.response.changed() {
                         edit = Some((start..end, format!("{value}{suffix}")));
                     }
+                    if !truncated && (output.response.has_focus() || output.response.lost_focus()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
+                        if let Some(range) = output.cursor_range {
+                            let pos: usize = range.primary.index.into();
+                            split = Some(start + pos.min(value.chars().count()));
+                        }
+                    }
                     if output.response.has_focus() || (line == active_line && output.response.clicked()) {
                         if let Some(range) = output.cursor_range {
                             let primary: usize = range.primary.index.into();
@@ -106,6 +113,11 @@ impl RustNote {
             }
         });
         if let Some((range, value)) = edit { self.active_doc_mut().replace_range(range, &value); }
+        if let Some(pos) = split {
+            if self.active_doc_mut().replace_range(pos..pos, "\n") {
+                cursor = Some((pos + 1, pos + 1));
+            }
+        }
         if let Some((primary, secondary)) = cursor {
             let len = self.active_doc().text.len_chars();
             self.cursor = primary.min(len);
