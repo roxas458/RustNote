@@ -327,7 +327,7 @@ impl eframe::App for RustNote {
                     let editor_id = ui.make_persistent_id(("editor", self.active));
                     let row_background = ui.painter().add(egui::Shape::Noop);
                     let mut output = egui::TextEdit::multiline(&mut edited)
-                            .frame(false)
+                            .frame(egui::Frame::NONE)
                             .min_size(egui::vec2(ui.available_width(), editor_height))
                             .id(editor_id)
                             .font(egui::FontId::monospace(self.font_size))
