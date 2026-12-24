@@ -179,7 +179,12 @@ impl eframe::App for RustNote {
             }
         }
         match self.theme {
-            Theme::Dark => ctx.set_visuals(egui::Visuals::dark()),
+            Theme::Dark => {
+                let mut visuals = egui::Visuals::dark();
+                visuals.override_text_color = Some(egui::Color32::from_rgb(212, 212, 212));
+                visuals.panel_fill = egui::Color32::from_rgb(30, 30, 30);
+                ctx.set_visuals(visuals);
+            },
             Theme::Light => ctx.set_visuals(egui::Visuals::light()),
         }
 
@@ -302,7 +307,7 @@ impl eframe::App for RustNote {
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
                 let mut job = egui::text::LayoutJob::default();
                 job.wrap.max_width = if wrap { width } else { f32::INFINITY };
-                let normal = egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() };
+                let normal = egui::TextFormat { font_id: font.clone(), color: if ui.visuals().dark_mode { egui::Color32::from_rgb(212, 212, 212) } else { egui::Color32::from_rgb(32, 32, 32) }, ..Default::default() };
                 let highlight = egui::TextFormat { background: egui::Color32::from_rgb(240, 190, 65), color: egui::Color32::BLACK, ..normal.clone() };
                 let text = text.as_str();
                 let mut offset = 0;
@@ -348,7 +353,7 @@ impl eframe::App for RustNote {
                         if row.ends_with_newline { logical_line += 1; }
                     }
                     if highlight_rect.is_positive() {
-                        let color = if self.theme == Theme::Dark { egui::Color32::from_rgb(39, 43, 48) } else { egui::Color32::from_rgb(225, 235, 245) };
+                        let color = if self.theme == Theme::Dark { egui::Color32::from_rgb(40, 45, 51) } else { egui::Color32::from_rgb(225, 235, 245) };
                         ui.painter().set(row_background, egui::Shape::rect_filled(highlight_rect, 0.0, color));
                     }
                     if let Some(gutter) = gutter {
@@ -359,7 +364,7 @@ impl eframe::App for RustNote {
                             let y = output.galley_pos.y + row.pos.y;
                             if first && y + self.font_size >= clip.top() && y <= clip.bottom() {
                                 ui.painter().text(egui::pos2(gutter.right() - 4.0, y),
-                                    egui::Align2::RIGHT_TOP, line.to_string(), font.clone(), ui.visuals().weak_text_color());
+                                    egui::Align2::RIGHT_TOP, line.to_string(), font.clone(), if ui.visuals().dark_mode { egui::Color32::from_rgb(133, 133, 133) } else { ui.visuals().weak_text_color() });
                             }
                             if y > clip.bottom() { break; }
                             first = row.ends_with_newline;
