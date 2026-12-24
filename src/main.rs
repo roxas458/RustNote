@@ -70,6 +70,7 @@ impl RustNote {
         let mut edit = None;
         let mut cursor = None;
         let mut split = None;
+        let mut join = None;
         let active_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
         let mut scroll = egui::ScrollArea::both().id_salt(("virtual_edit", self.active)).auto_shrink([false, false]);
         if !self.virtual_preview {
@@ -89,6 +90,19 @@ impl RustNote {
                 ui.horizontal(|ui| {
                     if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
                     let id = ui.make_persistent_id(("virtual_line", self.active, line));
+                    if !truncated && ui.memory(|m| m.has_focus(id)) {
+                        let pos = self.cursor.saturating_sub(start);
+                        if self.global_selection.anchor == self.global_selection.cursor {
+                            if pos == 0 && line > 0 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
+                                let previous = rope.line(line - 1);
+                                let n = previous.len_chars();
+                                let width = if n >= 2 && previous.char(n - 2) == '\r' && previous.char(n - 1) == '\n' { 2 } else { 1 };
+                                join = Some(start.saturating_sub(width)..start);
+                            } else if pos == value.chars().count() && !suffix.is_empty() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)) {
+                                join = Some(start + pos..end);
+                            }
+                        }
+                    }
                     let output = egui::TextEdit::singleline(&mut value).id(id).font(font.clone())
                         .frame(egui::Frame::NONE).desired_width(ui.available_width().max(200.0))
                         .interactive(!truncated).show(ui);
@@ -113,6 +127,10 @@ impl RustNote {
             }
         });
         if let Some((range, value)) = edit { self.active_doc_mut().replace_range(range, &value); }
+        if let Some(range) = join {
+            let pos = range.start;
+            if self.active_doc_mut().replace_range(range, "") { cursor = Some((pos, pos)); }
+        }
         if let Some(pos) = split {
             if self.active_doc_mut().replace_range(pos..pos, "\n") {
                 cursor = Some((pos + 1, pos + 1));
