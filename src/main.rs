@@ -13,6 +13,9 @@ struct RustNote {
     replacement: String,
     info: String,
     line_numbers: bool,
+    font_size: f32,
+    pending_close: Option<usize>,
+    exit_confirmed: bool,
 }
 
 impl Default for RustNote {
@@ -20,7 +23,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false,
         }
     }
 }
@@ -57,10 +60,15 @@ impl RustNote {
 
     fn close_tab(&mut self, index: usize) {
         if self.tabs[index].dirty {
-            self.info = "Unsaved changes: save before closing the tab".into();
+            self.pending_close = Some(index);
             return;
         }
+        self.remove_tab(index);
+    }
+
+    fn remove_tab(&mut self, index: usize) {
         self.tabs.remove(index);
+        if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
         self.active = self.active.min(self.tabs.len() - 1);
     }
@@ -83,6 +91,34 @@ impl eframe::App for RustNote {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
         self.shortcuts(&ctx);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.exit_confirmed && self.tabs.iter().any(|d| d.dirty) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            let result = rfd::MessageDialog::new()
+                .set_title("Unsaved documents")
+                .set_description("Discard all unsaved changes and exit RustNote?")
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show();
+            if result == rfd::MessageDialogResult::Yes {
+                self.exit_confirmed = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        if let Some(index) = self.pending_close.take() {
+            let result = rfd::MessageDialog::new()
+                .set_title("Unsaved changes")
+                .set_description(format!("Save changes to {} before closing?", self.tabs[index].title()))
+                .set_buttons(rfd::MessageButtons::YesNoCancel)
+                .show();
+            match result {
+                rfd::MessageDialogResult::Yes => {
+                    self.active = index;
+                    self.save_file(false);
+                    if !self.tabs[index].dirty { self.remove_tab(index); }
+                }
+                rfd::MessageDialogResult::No => self.remove_tab(index),
+                _ => {}
+            }
+        }
         match self.theme {
             Theme::Dark => ctx.set_visuals(egui::Visuals::dark()),
             Theme::Light => ctx.set_visuals(egui::Visuals::light()),
@@ -104,10 +140,24 @@ impl eframe::App for RustNote {
                 });
                 ui.menu_button("View", |ui| {
                     ui.checkbox(&mut self.line_numbers, "Line numbers");
+                    ui.add(egui::Slider::new(&mut self.font_size, 10.0..=32.0).text("Font size"));
                     if ui.selectable_label(self.theme == Theme::Dark, "Dark theme").clicked() { self.theme = Theme::Dark; ui.close(); }
                     if ui.selectable_label(self.theme == Theme::Light, "Light theme").clicked() { self.theme = Theme::Light; ui.close(); }
                 });
                 ui.menu_button("Help", |ui| { ui.label("RustNote 0.1.0 • MIT License"); });
+            });
+        });
+
+        egui::Panel::top("toolbar").show(root, |ui| {
+            ui.horizontal(|ui| {
+                if ui.button("New").clicked() { self.new_tab(); }
+                if ui.button("Open…").clicked() { self.open_file(); }
+                if ui.button("Save").clicked() { self.save_file(false); }
+                ui.separator();
+                if ui.button("Undo").clicked() { self.active_doc_mut().undo(); }
+                if ui.button("Redo").clicked() { self.active_doc_mut().redo(); }
+                ui.separator();
+                if ui.button("Find").clicked() { self.search_open = !self.search_open; }
             });
         });
 
@@ -161,12 +211,12 @@ impl eframe::App for RustNote {
                     if self.line_numbers {
                         ui.label(egui::RichText::new(
                             (1..=lines).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
-                        ).monospace().weak());
+                        ).monospace().size(self.font_size).weak());
                     }
                     let response = ui.add_sized(
                         ui.available_size(),
                         egui::TextEdit::multiline(&mut edited)
-                            .font(egui::TextStyle::Monospace)
+                            .font(egui::FontId::monospace(self.font_size))
                             .code_editor()
                             .desired_width(f32::INFINITY),
                     );
