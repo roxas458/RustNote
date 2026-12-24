@@ -23,6 +23,8 @@ struct RustNote {
     cursor: usize,
     editor_buffer: String,
     buffer_key: Option<(usize, u64)>,
+    search_key: Option<(usize, u64, String, SearchOptions)>,
+    search_ranges: Vec<std::ops::Range<usize>>,
 }
 
 impl Default for RustNote {
@@ -30,12 +32,23 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(),
         }
     }
 }
 
 impl RustNote {
+    fn refresh_search(&mut self) {
+        let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options);
+        if self.search_key.as_ref() != Some(&key) {
+            self.search_ranges = if self.query.is_empty() { Vec::new() } else {
+                matches(&self.active_doc().content(), &self.query, self.search_options)
+            };
+            self.search_key = Some(key);
+            self.match_index = None;
+        }
+    }
+
     fn preferences_path() -> Option<std::path::PathBuf> {
         let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
             .map(std::path::PathBuf::from)
@@ -108,6 +121,7 @@ impl RustNote {
 
     fn remove_tab(&mut self, index: usize) {
         self.buffer_key = None;
+        self.search_key = None;
         self.tabs.remove(index);
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
@@ -249,7 +263,8 @@ impl eframe::App for RustNote {
                     let changed = ui.checkbox(&mut self.search_options.match_case, "Match case").changed()
                         | ui.checkbox(&mut self.search_options.whole_word, "Whole word").changed();
                     if changed { self.match_index = None; }
-                    let count = matches(&self.active_doc().content(), &self.query, self.search_options).len();
+                    self.refresh_search();
+                    let count = self.search_ranges.len();
                     self.match_index = self.match_index.filter(|&i| i < count);
                     if count > 0 {
                         if ui.button("Previous").clicked() {
@@ -273,21 +288,54 @@ impl eframe::App for RustNote {
                 self.buffer_key = Some(key);
             }
             let mut edited = std::mem::take(&mut self.editor_buffer);
-            let lines = self.active_doc().line_count();
+            let query = if self.search_open { self.query.clone() } else { String::new() };
+            let options = self.search_options;
+            let font = egui::FontId::monospace(self.font_size);
+            let wrap = self.word_wrap;
+            let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+                let mut job = egui::text::LayoutJob::default();
+                job.wrap.max_width = if wrap { width } else { f32::INFINITY };
+                let normal = egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() };
+                let highlight = egui::TextFormat { background: egui::Color32::from_rgb(240, 190, 65), color: egui::Color32::BLACK, ..normal.clone() };
+                let text = text.as_str();
+                let mut offset = 0;
+                for range in matches(text, &query, options) {
+                    job.append(&text[offset..range.start], 0.0, normal.clone());
+                    job.append(&text[range.clone()], 0.0, highlight.clone());
+                    offset = range.end;
+                }
+                job.append(&text[offset..], 0.0, normal);
+                ui.fonts_mut(|fonts| fonts.layout_job(job))
+            };
             egui::ScrollArea::new([!self.word_wrap, true]).show(ui, |ui| {
                 ui.horizontal_top(|ui| {
-                    if self.line_numbers && !self.word_wrap {
-                        ui.label(egui::RichText::new(
-                            (1..=lines).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
-                        ).monospace().size(self.font_size).weak());
-                    }
+                    let gutter = if self.line_numbers {
+                        let width = (self.active_doc().line_count().to_string().len() as f32 + 2.0) * self.font_size;
+                        Some(ui.allocate_space(egui::vec2(width, 0.0)).1)
+                    } else { None };
                     let editor_id = ui.make_persistent_id(("editor", self.active));
                     let mut output = egui::TextEdit::multiline(&mut edited)
                             .id(editor_id)
                             .font(egui::FontId::monospace(self.font_size))
                             .lock_focus(true)
+                            .layouter(&mut layouter)
                             .desired_width(if self.word_wrap { ui.available_width() } else { f32::INFINITY })
                             .show(ui);
+                    if let Some(gutter) = gutter {
+                        let clip = ui.clip_rect();
+                        let mut line = 1;
+                        let mut first = true;
+                        for row in &output.galley.rows {
+                            let y = output.galley_pos.y + row.pos.y;
+                            if first && y + self.font_size >= clip.top() && y <= clip.bottom() {
+                                ui.painter().text(egui::pos2(gutter.right() - 4.0, y),
+                                    egui::Align2::RIGHT_TOP, line.to_string(), font.clone(), ui.visuals().weak_text_color());
+                            }
+                            if y > clip.bottom() { break; }
+                            first = row.ends_with_newline;
+                            if first { line += 1; }
+                        }
+                    }
                     if output.response.changed() {
                         self.active_doc_mut().replace_content(&edited);
                         self.buffer_key = Some((self.active, self.active_doc().revision));
@@ -296,7 +344,7 @@ impl eframe::App for RustNote {
                     if let Some(range) = output.cursor_range { self.cursor = range.primary.index; }
                     if self.select_match {
                         self.select_match = false;
-                        if let Some(range) = matches(&edited, &self.query, self.search_options).get(self.match_index.unwrap_or(usize::MAX)) {
+                        if let Some(range) = self.search_ranges.get(self.match_index.unwrap_or(usize::MAX)) {
                             let start = edited[..range.start].chars().count();
                             let end = edited[..range.end].chars().count();
                             output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
