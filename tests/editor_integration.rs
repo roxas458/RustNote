@@ -17,3 +17,19 @@ fn utf8_open_edit_save_roundtrip() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Здравствуйте 世界\n第二行");
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn existing_file_range_edit_save_and_reopen() {
+    let path = std::env::temp_dir().join(format!("rustnote-test-{}-range.txt", std::process::id()));
+    std::fs::write(&path, "first\r\n猫🌍\r\nlast").unwrap();
+    let mut doc = Document::open(&path).unwrap();
+    assert!(doc.replace_range(7..9, "Привет"));
+    assert_eq!(doc.content(), "first\r\nПривет\r\nlast");
+    assert!(doc.undo());
+    assert!(!doc.dirty);
+    assert!(doc.redo());
+    doc.save().unwrap();
+    assert!(!doc.dirty);
+    assert_eq!(Document::open(&path).unwrap().content(), "first\r\nПривет\r\nlast");
+    std::fs::remove_file(path).unwrap();
+}
