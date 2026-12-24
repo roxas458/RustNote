@@ -2,15 +2,15 @@
 
 ## 0.1.0 — 2026-12-24
 
-### Added
-- Native Rust editor using egui and Ropey.
-- Tabs, UTF-8 file editing, undo/redo, find and replace, line numbers, themes and preferences.
-- Experimental continuous virtual scrolling, visible-line editing, line splitting/joining, multiline paste and streamed single-line search.
+### Features
+- Unified native Rust text editor using egui and Ropey.
+- Tabs, UTF-8 file editing, undo/redo, find and replace, line numbers, word wrap, themes and preferences.
 - Windows portable package and Inno Setup installer with optional Explorer integration.
 - Linux x64 package and manual CI.
+- Cached editor text, incremental Ropey updates and bounded undo history.
 
 ### Validation
-CI run 51602203764 passed Windows and Linux tests, Clippy, release builds and synthetic benchmarks through 100 MiB. Core opening time for 100 MiB: Windows 148.75 ms, Linux 90.01 ms.
+Earlier CI run 51602203764 passed Windows and Linux tests, Clippy, release builds and synthetic core benchmarks through 100 MiB. The final unified-editor revision has not been compiled or runtime-tested.
 
 ### Known limitations
-Virtual editing uses individual line controls; cross-line character selection, long-line editing and virtual word wrap are incomplete. Latest virtual editor changes have not been compiled or runtime-tested. Word wrap and replace-all can flatten the document. GUI memory, startup latency and Explorer integration require manual validation. Windows packages are unsigned.
+The experimental virtual editor is disabled in favor of a consistent full-document editor. Large files may require substantial memory for text layout and search. GUI memory and startup latency have not been measured. Windows packages are unsigned.
