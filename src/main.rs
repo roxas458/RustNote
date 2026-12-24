@@ -32,6 +32,7 @@ struct RustNote {
     virtual_first: usize,
     virtual_tab: Option<usize>,
     virtual_preview: bool,
+    global_selection: rustnote::viewport::GlobalSelection,
 }
 
 impl Default for RustNote {
@@ -39,7 +40,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(),
         }
     }
 }
@@ -48,6 +49,7 @@ impl RustNote {
     fn virtual_editor(&mut self, ui: &mut egui::Ui) {
         if self.virtual_tab != Some(self.active) {
             self.virtual_first = 0;
+            self.global_selection = Default::default();
             self.virtual_tab = Some(self.active);
         }
         let total = self.active_doc().line_count();
@@ -56,6 +58,8 @@ impl RustNote {
             let font = egui::FontId::monospace(self.font_size);
             let row_height = self.font_size + 5.0;
             let mut selected = None;
+            let mut clicked = None;
+            let selection = self.global_selection.range(&self.active_doc().text);
             egui::ScrollArea::both().id_salt(("large_preview", self.active))
                 .auto_shrink([false, false])
                 .show_rows(ui, row_height, total, |ui, rows| {
@@ -67,12 +71,23 @@ impl RustNote {
                         ui.horizontal(|ui| {
                             if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
                             let label = if truncated { format!("{}…", text.trim_end_matches(['\r', '\n'])) } else { text.trim_end_matches(['\r', '\n']).to_owned() };
-                            if ui.selectable_label(false, egui::RichText::new(label).font(font.clone())).double_clicked() {
-                                selected = Some(line);
-                            }
+                            let start = self.active_doc().text.line_to_char(line);
+                            let end = start + slice.len_chars();
+                            let response = ui.selectable_label(selection.start < end && selection.end > start, egui::RichText::new(label).font(font.clone()));
+                            if response.clicked() { clicked = Some((start, end, ui.input(|i| i.modifiers.shift))); }
+                            if response.double_clicked() { selected = Some(line); }
                         });
                     }
                 });
+            if let Some((start, end, extend)) = clicked {
+                if !extend { self.global_selection.anchor = start; }
+                self.global_selection.cursor = end;
+                self.cursor = end;
+            }
+            if ui.button("Copy selected lines").clicked() {
+                let range = self.global_selection.range(&self.active_doc().text);
+                ui.ctx().copy_text(self.active_doc().text.slice(range).to_string());
+            }
             if let Some(line) = selected {
                 self.virtual_first = line;
                 self.cursor = self.active_doc().text.line_to_char(line);
@@ -199,6 +214,7 @@ impl RustNote {
     fn remove_tab(&mut self, index: usize) {
         self.buffer_key = None;
         self.search_key = None;
+        self.virtual_tab = None;
         self.tabs.remove(index);
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
