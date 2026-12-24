@@ -1,5 +1,5 @@
 use eframe::egui;
-use rustnote::{document::Document, search::{find_all, replace_all}};
+use rustnote::{document::Document, search::{matches, replace_with_options, SearchOptions}};
 
 #[derive(PartialEq, Clone, Copy)]
 enum Theme { Dark, Light }
@@ -16,6 +16,9 @@ struct RustNote {
     font_size: f32,
     pending_close: Option<usize>,
     exit_confirmed: bool,
+    search_options: SearchOptions,
+    match_index: Option<usize>,
+    select_match: bool,
 }
 
 impl Default for RustNote {
@@ -23,12 +26,44 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false,
         }
     }
 }
 
 impl RustNote {
+    fn preferences_path() -> Option<std::path::PathBuf> {
+        let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("XDG_CONFIG_HOME"))
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+        Some(base.join("RustNote").join("preferences.txt"))
+    }
+
+    fn load_preferences(&mut self) {
+        let Some(path) = Self::preferences_path() else { return; };
+        let Ok(data) = std::fs::read_to_string(path) else { return; };
+        for line in data.lines() {
+            if let Some((key, value)) = line.split_once('=') {
+                match key {
+                    "theme" => self.theme = if value == "light" { Theme::Light } else { Theme::Dark },
+                    "line_numbers" => self.line_numbers = value == "true",
+                    "font_size" => if let Ok(n) = value.parse::<f32>() { if n.is_finite() { self.font_size = n.clamp(10.0, 32.0); } },
+                    "match_case" => self.search_options.match_case = value == "true",
+                    "whole_word" => self.search_options.whole_word = value == "true",
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn persist_preferences(&self) -> std::io::Result<()> {
+        let Some(path) = Self::preferences_path() else { return Ok(()); };
+        if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
+        std::fs::write(path, format!("theme={}\nline_numbers={}\nfont_size={}\nmatch_case={}\nwhole_word={}\n",
+            if self.theme == Theme::Light { "light" } else { "dark" },
+            self.line_numbers, self.font_size, self.search_options.match_case, self.search_options.whole_word))
+    }
+
     fn new_tab(&mut self) {
         self.tabs.push(Document::blank());
         self.active = self.tabs.len() - 1;
@@ -90,6 +125,7 @@ impl RustNote {
 impl eframe::App for RustNote {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = root.ctx().clone();
+        let previous_preferences = (self.theme, self.line_numbers, self.font_size, self.search_options);
         self.shortcuts(&ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.exit_confirmed && self.tabs.iter().any(|d| d.dirty) {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -187,19 +223,35 @@ impl eframe::App for RustNote {
             egui::Panel::top("search").show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Find:");
-                    ui.text_edit_singleline(&mut self.query);
+                    if ui.text_edit_singleline(&mut self.query).changed() { self.match_index = None; }
                     ui.label("Replace:");
                     ui.text_edit_singleline(&mut self.replacement);
                     if ui.button("Replace all").clicked() {
-                        let (updated, count) = replace_all(&self.active_doc().content(), &self.query, &self.replacement);
+                        let (updated, count) = replace_with_options(&self.active_doc().content(), &self.query, &self.replacement, self.search_options);
                         self.active_doc_mut().replace_content(&updated);
+                        self.match_index = None;
                         self.info = format!("Replaced {count} occurrence(s)");
                     }
                     if ui.button("Close").clicked() { self.search_open = false; }
                 });
-                if !self.query.is_empty() {
-                    ui.label(format!("{} match(es)", find_all(&self.active_doc().content(), &self.query).len()));
-                }
+                ui.horizontal(|ui| {
+                    let changed = ui.checkbox(&mut self.search_options.match_case, "Match case").changed()
+                        | ui.checkbox(&mut self.search_options.whole_word, "Whole word").changed();
+                    if changed { self.match_index = None; }
+                    let count = matches(&self.active_doc().content(), &self.query, self.search_options).len();
+                    self.match_index = self.match_index.filter(|&i| i < count);
+                    if count > 0 {
+                        if ui.button("Previous").clicked() {
+                            self.match_index = Some(self.match_index.map_or(count - 1, |i| (i + count - 1) % count));
+                            self.select_match = true;
+                        }
+                        if ui.button("Next").clicked() {
+                            self.match_index = Some(self.match_index.map_or(0, |i| (i + 1) % count));
+                            self.select_match = true;
+                        }
+                    }
+                    ui.label(format!("{} / {} matches", self.match_index.map_or(0, |i| i + 1), count));
+                });
             });
         }
 
@@ -213,17 +265,34 @@ impl eframe::App for RustNote {
                             (1..=lines).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
                         ).monospace().size(self.font_size).weak());
                     }
-                    let response = ui.add_sized(
-                        ui.available_size(),
-                        egui::TextEdit::multiline(&mut edited)
+                    let editor_id = ui.make_persistent_id(("editor", self.active));
+                    let mut output = egui::TextEdit::multiline(&mut edited)
+                            .id(editor_id)
                             .font(egui::FontId::monospace(self.font_size))
                             .code_editor()
-                            .desired_width(f32::INFINITY),
-                    );
-                    if response.changed() { self.active_doc_mut().replace_content(&edited); }
+                            .desired_width(f32::INFINITY)
+                            .show(ui);
+                    if output.response.changed() {
+                        self.active_doc_mut().replace_content(&edited);
+                        self.match_index = None;
+                    }
+                    if self.select_match {
+                        self.select_match = false;
+                        if let Some(range) = matches(&edited, &self.query, self.search_options).get(self.match_index.unwrap_or(usize::MAX)) {
+                            let start = edited[..range.start].chars().count();
+                            let end = edited[..range.end].chars().count();
+                            output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
+                                egui::text::CCursor::new(start), egui::text::CCursor::new(end))));
+                            output.state.store(ui.ctx(), output.response.id);
+                            output.response.request_focus();
+                        }
+                    }
                 });
             });
         });
+        if previous_preferences != (self.theme, self.line_numbers, self.font_size, self.search_options) {
+            if let Err(error) = self.persist_preferences() { self.info = format!("Preferences save failed: {error}"); }
+        }
     }
 }
 
@@ -235,5 +304,5 @@ fn main() -> eframe::Result {
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
-    eframe::run_native("RustNote", options, Box::new(|_| Ok(Box::new(RustNote::default()))))
+    eframe::run_native("RustNote", options, Box::new(|_| { let mut app = RustNote::default(); app.load_preferences(); Ok(Box::new(app)) }))
 }
