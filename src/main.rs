@@ -31,6 +31,7 @@ struct RustNote {
     applied_theme: Option<Theme>,
     virtual_first: usize,
     virtual_tab: Option<usize>,
+    virtual_preview: bool,
 }
 
 impl Default for RustNote {
@@ -38,7 +39,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true,
         }
     }
 }
@@ -50,6 +51,35 @@ impl RustNote {
             self.virtual_tab = Some(self.active);
         }
         let total = self.active_doc().line_count();
+        ui.checkbox(&mut self.virtual_preview, "Continuous preview (read-only)");
+        if self.virtual_preview {
+            let font = egui::FontId::monospace(self.font_size);
+            let row_height = self.font_size + 5.0;
+            let mut selected = None;
+            egui::ScrollArea::both().id_salt(("large_preview", self.active))
+                .auto_shrink([false, false])
+                .show_rows(ui, row_height, total, |ui, rows| {
+                    for line in rows {
+                        let slice = self.active_doc().text.line(line);
+                        // Bound preview allocations even for extremely long logical lines.
+                        let truncated = slice.len_chars() > 4096;
+                        let text = slice.slice(..slice.len_chars().min(4096)).to_string();
+                        ui.horizontal(|ui| {
+                            if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
+                            let label = if truncated { format!("{}…", text.trim_end_matches(['\r', '\n'])) } else { text.trim_end_matches(['\r', '\n']).to_owned() };
+                            if ui.selectable_label(false, egui::RichText::new(label).font(font.clone())).double_clicked() {
+                                selected = Some(line);
+                            }
+                        });
+                    }
+                });
+            if let Some(line) = selected {
+                self.virtual_first = line;
+                self.cursor = self.active_doc().text.line_to_char(line);
+                self.virtual_preview = false;
+            }
+            return;
+        }
         let count = 200_usize;
         let max_first = total.saturating_sub(count);
         self.virtual_first = self.virtual_first.min(max_first);
