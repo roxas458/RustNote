@@ -71,6 +71,8 @@ impl RustNote {
         let mut cursor = None;
         let mut split = None;
         let mut join = None;
+        let mut paste = None;
+        let mut extend = None;
         let active_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
         let mut scroll = egui::ScrollArea::both().id_salt(("virtual_edit", self.active)).auto_shrink([false, false]);
         if !self.virtual_preview {
@@ -88,10 +90,20 @@ impl RustNote {
                 value.truncate(value.len() - suffix.len());
                 let truncated = slice.len_chars() > 4096;
                 ui.horizontal(|ui| {
-                    if self.line_numbers { ui.label(format!("{:>8}", line + 1)); }
+                    if self.line_numbers {
+                        let selected = self.global_selection.range(rope);
+                        if ui.selectable_label(selected.start < end && selected.end > start, format!("{:>8}", line + 1)).clicked() {
+                            extend = Some((start, end, ui.input(|i| i.modifiers.shift)));
+                        }
+                    }
                     let id = ui.make_persistent_id(("virtual_line", self.active, line));
                     if !truncated && ui.memory(|m| m.has_focus(id)) {
                         let pos = self.cursor.saturating_sub(start);
+                        let incoming = ui.input_mut(|i| {
+                            let index = i.events.iter().position(|event| matches!(event, egui::Event::Paste(text) if text.contains(['\n', '\r'])));
+                            index.and_then(|index| match i.events.remove(index) { egui::Event::Paste(text) => Some(text), _ => None })
+                        });
+                        if let Some(text) = incoming { paste = Some((self.global_selection.range(rope), text)); }
                         if self.global_selection.anchor == self.global_selection.cursor {
                             if pos == 0 && line > 0 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
                                 let previous = rope.line(line - 1);
@@ -135,6 +147,13 @@ impl RustNote {
             if self.active_doc_mut().replace_range(pos..pos, "\n") {
                 cursor = Some((pos + 1, pos + 1));
             }
+        }
+        if let Some((range, text)) = paste {
+            let pos = range.start + text.chars().count();
+            if self.active_doc_mut().replace_range(range, &text) { cursor = Some((pos, pos)); }
+        }
+        if let Some((start, end, shift)) = extend {
+            cursor = Some((end, if shift { self.global_selection.anchor } else { start }));
         }
         if let Some((primary, secondary)) = cursor {
             let len = self.active_doc().text.len_chars();
