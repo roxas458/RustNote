@@ -29,6 +29,7 @@ struct RustNote {
     search_ranges: Vec<std::ops::Range<usize>>,
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
     applied_theme: Option<Theme>,
+    virtual_cache: Option<((usize, u64, usize, usize), rustnote::viewport::ViewportWindow)>,
     virtual_first: usize,
     virtual_tab: Option<usize>,
     virtual_preview: bool,
@@ -41,7 +42,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(), large_search: Vec::new(),
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_cache: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(), large_search: Vec::new(),
         }
     }
 }
@@ -49,6 +50,7 @@ impl Default for RustNote {
 impl RustNote {
     fn virtual_editor(&mut self, ui: &mut egui::Ui) {
         if self.virtual_tab != Some(self.active) {
+            self.virtual_cache = None;
             self.virtual_first = 0;
             self.global_selection = Default::default();
             self.virtual_preview = true;
@@ -83,7 +85,12 @@ impl RustNote {
             }
         }
         self.virtual_first = first;
-        let window = rustnote::viewport::ViewportWindow::new(&self.active_doc().text, first, count, 0);
+        let key = (self.active, self.active_doc().revision, first, count);
+        if self.virtual_cache.as_ref().map(|(k, _)| *k) != Some(key) {
+            let window = rustnote::viewport::ViewportWindow::new(&self.active_doc().text, first, count, 0);
+            self.virtual_cache = Some((key, window));
+        }
+        let (_, window) = self.virtual_cache.take().expect("viewport initialized");
         let mut value = window.text.clone();
         let id = ui.make_persistent_id(("virtual_multiline", self.active, first));
         let height = ui.available_height();
@@ -106,7 +113,11 @@ impl RustNote {
                 cursor = Some((window.chars.start + primary, window.chars.start + secondary));
             }
         });
-        if value != window.text { self.active_doc_mut().replace_range(window.chars, &value); }
+        if value != window.text {
+            self.active_doc_mut().replace_range(window.chars, &value);
+        } else {
+            self.virtual_cache = Some((key, window));
+        }
         if let Some((primary, secondary)) = cursor {
             let len = self.active_doc().text.len_chars();
             self.cursor = primary.min(len);
