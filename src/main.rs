@@ -65,7 +65,7 @@ impl RustNote {
                 match key {
                     "theme" => self.theme = if value == "light" { Theme::Light } else { Theme::Dark },
                     "line_numbers" => self.line_numbers = value == "true",
-                    "font_size" => if let Ok(n) = value.parse::<f32>() { if n.is_finite() { self.font_size = n.clamp(10.0, 32.0); } },
+                    "font_size" => if let Some(n) = value.parse::<f32>().ok().filter(|n| n.is_finite()) { self.font_size = n.clamp(10.0, 32.0); },
                     "match_case" => self.search_options.match_case = value == "true",
                     "whole_word" => self.search_options.whole_word = value == "true",
                     "word_wrap" => self.word_wrap = value == "true",
@@ -366,7 +366,10 @@ impl eframe::App for RustNote {
             self.layout_cache = local_cache;
         });
         if previous_preferences != (self.theme, self.line_numbers, self.font_size, self.search_options, self.word_wrap) {
-            if let Err(error) = self.persist_preferences() { self.info = format!("Preferences save failed: {error}"); }
+            match self.persist_preferences() {
+                Ok(()) => {},
+                Err(error) => self.info = format!("Preferences save failed: {error}"),
+            }
         }
     }
 }
