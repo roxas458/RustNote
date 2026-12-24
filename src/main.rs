@@ -97,9 +97,17 @@ impl RustNote {
                 self.global_selection.cursor = end;
                 self.cursor = end;
             }
-            if ui.button("Copy selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
+            let cut = ui.button("Cut selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::X));
+            if cut || ui.button("Copy selection").clicked() || ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::C)) {
                 let range = self.global_selection.range(&self.active_doc().text);
-                ui.ctx().copy_text(self.active_doc().text.slice(range).to_string());
+                ui.ctx().copy_text(self.active_doc().text.slice(range.clone()).to_string());
+                if cut && !range.is_empty() {
+                    let start = range.start;
+                    self.active_doc_mut().replace_range(range, "");
+                    self.global_selection.anchor = start;
+                    self.global_selection.cursor = start;
+                    self.cursor = start;
+                }
             }
             if let Some(line) = selected {
                 self.virtual_first = line;
