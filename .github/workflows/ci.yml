@@ -26,10 +26,38 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Release build
         run: cargo build --release
-      - name: Upload Windows executable
+      - name: Large file benchmarks
+        run: cargo test --release --test performance -- --ignored --nocapture
+      - name: Package Windows portable
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist
+          Compress-Archive -Path target/release/rustnote.exe, LICENSE, README.md -DestinationPath dist/RustNote-0.1.0-Windows-x64-Portable.zip
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE } }
+          & $iscc installer/RustNote.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload Windows packages
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
           name: RustNote-Windows-x64
-          path: target/release/rustnote.exe
+          path: dist/*
+          if-no-files-found: error
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          tar -czf dist/RustNote-0.1.0-Linux-x64.tar.gz -C target/release rustnote -C ../.. LICENSE README.md
+      - name: Upload Linux package
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustNote-Linux-x64
+          path: dist/*.tar.gz
           if-no-files-found: error
