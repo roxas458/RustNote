@@ -14,9 +14,19 @@ WizardStyle=modern
 UninstallDisplayIcon={app}\rustnote.exe
 ChangesAssociations=yes
 
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[CustomMessages]
+english.OpenRustNote=Open with RustNote
+russian.OpenRustNote=Открыть в RustNote
+english.Integration=Register RustNote for text files and Explorer context menu
+russian.Integration=Добавить RustNote в меню проводника и список программ для текстовых файлов
+
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: "fileintegration"; Description: "Register RustNote for .txt files and add Open with RustNote"; Flags: unchecked
+Name: "fileintegration"; Description: "{cm:Integration}"
 
 [Files]
 Source: "..\target\release\rustnote.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -30,8 +40,14 @@ Name: "{autodesktop}\RustNote"; Filename: "{app}\rustnote.exe"; Tasks: desktopic
 Root: HKLM; Subkey: "Software\Classes\Applications\rustnote.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "RustNote"; Flags: uninsdeletekey; Tasks: fileintegration
 Root: HKLM; Subkey: "Software\Classes\Applications\rustnote.exe\shell\open\command"; ValueType: string; ValueData: """{app}\rustnote.exe"" ""%1"""; Tasks: fileintegration
 Root: HKLM; Subkey: "Software\Classes\Applications\rustnote.exe\SupportedTypes"; ValueType: string; ValueName: ".txt"; ValueData: ""; Tasks: fileintegration
-Root: HKLM; Subkey: "Software\Classes\*\shell\RustNote"; ValueType: string; ValueData: "Open with RustNote"; Flags: uninsdeletekey; Tasks: fileintegration
+Root: HKLM; Subkey: "Software\Classes\*\shell\RustNote"; ValueType: string; ValueData: "{cm:OpenRustNote}"; Flags: uninsdeletekey; Tasks: fileintegration
 Root: HKLM; Subkey: "Software\Classes\*\shell\RustNote\command"; ValueType: string; ValueData: """{app}\rustnote.exe"" ""%1"""; Tasks: fileintegration
+
+Root: HKLM; Subkey: "Software\Classes\*\shell\RustNote"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\rustnote.exe,0"; Tasks: fileintegration
+Root: HKLM; Subkey: "Software\Classes\RustNote.Text"; ValueType: string; ValueData: "RustNote Text Document"; Flags: uninsdeletekey; Tasks: fileintegration
+Root: HKLM; Subkey: "Software\Classes\RustNote.Text\DefaultIcon"; ValueType: string; ValueData: "{app}\rustnote.exe,0"; Tasks: fileintegration
+Root: HKLM; Subkey: "Software\Classes\RustNote.Text\shell\open\command"; ValueType: string; ValueData: """{app}\rustnote.exe"" ""%1"""; Tasks: fileintegration
+Root: HKLM; Subkey: "Software\Classes\.txt\OpenWithProgids"; ValueType: none; ValueName: "RustNote.Text"; Flags: uninsdeletevalue; Tasks: fileintegration
 
 [Run]
 Filename: "{app}\rustnote.exe"; Description: "Launch RustNote"; Flags: nowait postinstall skipifsilent
