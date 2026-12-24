@@ -68,3 +68,39 @@ mod advanced_tests {
         assert_eq!(matches("a.b axb", "a.b", SearchOptions::default()), vec![0..3]);
     }
 }
+
+/// Search logical lines without flattening the entire rope.
+/// Returns global character offsets; multiline queries are not supported.
+pub fn rope_line_matches(rope: &ropey::Rope, query: &str, options: SearchOptions) -> Vec<std::ops::Range<usize>> {
+    if query.is_empty() || query.contains(['\r', '\n']) { return Vec::new(); }
+    let Ok(regex) = regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(!options.match_case).build() else { return Vec::new(); };
+    let mut result = Vec::new();
+    let mut base = 0;
+    for line in rope.lines() {
+        let text = line.to_string();
+        let mut byte = 0;
+        let mut chars = 0;
+        for m in regex.find_iter(&text) {
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            if options.whole_word && (text[..m.start()].chars().next_back().is_some_and(word) || text[m.end()..].chars().next().is_some_and(word)) { continue; }
+            chars += text[byte..m.start()].chars().count();
+            let start = base + chars;
+            chars += m.as_str().chars().count();
+            byte = m.end();
+            result.push(start..base + chars);
+        }
+        base += line.len_chars();
+    }
+    result
+}
+
+#[cfg(test)]
+mod rope_search_tests {
+    use super::*;
+    #[test]
+    fn global_unicode_offsets() {
+        let rope = ropey::Rope::from_str("猫 test\nTEST testx\n");
+        assert_eq!(rope_line_matches(&rope, "test", SearchOptions { match_case: false, whole_word: true }), vec![2..6, 7..11]);
+    }
+}
