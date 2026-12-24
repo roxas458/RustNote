@@ -65,96 +65,48 @@ impl RustNote {
                 self.virtual_preview = false;
             }
         }
+        // Use a multiline viewport so native selection, paste and newline editing
+        // work across logical lines without flattening the entire document.
         let font = egui::FontId::monospace(self.font_size);
-        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font));
-        let mut edit = None;
-        let mut cursor = None;
-        let mut split = None;
-        let mut join = None;
-        let mut paste = None;
-        let mut extend = None;
-        let active_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
-        let mut scroll = egui::ScrollArea::both().id_salt(("virtual_edit", self.active)).auto_shrink([false, false]);
-        if !self.virtual_preview {
-            scroll = scroll.vertical_scroll_offset(self.virtual_first as f32 * (row_height + ui.spacing().item_spacing.y));
-            self.virtual_preview = true;
+        let row_height = ui.fonts_mut(|fonts| fonts.row_height(&font)) + ui.spacing().item_spacing.y;
+        let count = ((ui.available_height() / row_height).ceil() as usize + 64).max(64);
+        let mut first = self.virtual_first.min(total.saturating_sub(1));
+        ui.horizontal(|ui| {
+            ui.label("Large document");
+            ui.add(egui::Slider::new(&mut first, 0..=total.saturating_sub(1)).text("First line"));
+        });
+        if ui.input(|i| i.pointer.hover_pos().is_some_and(|p| ui.max_rect().contains(p))) {
+            let delta = ui.input(|i| i.smooth_scroll_delta.y);
+            if delta.abs() >= row_height {
+                let steps = (delta.abs() / row_height).ceil() as usize;
+                first = if delta > 0.0 { first.saturating_sub(steps) } else { first.saturating_add(steps).min(total.saturating_sub(1)) };
+            }
         }
-        scroll.show_rows(ui, row_height, total, |ui, rows| {
-            for line in rows {
-                let rope = &self.active_doc().text;
-                let start = rope.line_to_char(line);
-                let slice = rope.line(line);
-                let end = start + slice.len_chars();
-                let mut value = slice.slice(..slice.len_chars().min(4096)).to_string();
-                let suffix = if value.ends_with("\r\n") { "\r\n" } else if value.ends_with('\n') { "\n" } else { "" };
-                value.truncate(value.len() - suffix.len());
-                let truncated = slice.len_chars() > 4096;
-                ui.horizontal(|ui| {
-                    if self.line_numbers {
-                        let selected = self.global_selection.range(rope);
-                        if ui.selectable_label(selected.start < end && selected.end > start, format!("{:>8}", line + 1)).clicked() {
-                            extend = Some((start, end, ui.input(|i| i.modifiers.shift)));
-                        }
-                    }
-                    let id = ui.make_persistent_id(("virtual_line", self.active, line));
-                    if !truncated && ui.memory(|m| m.has_focus(id)) {
-                        let pos = self.cursor.saturating_sub(start);
-                        let incoming = ui.input_mut(|i| {
-                            let index = i.events.iter().position(|event| matches!(event, egui::Event::Paste(text) if text.contains(['\n', '\r'])));
-                            index.and_then(|index| match i.events.remove(index) { egui::Event::Paste(text) => Some(text), _ => None })
-                        });
-                        if let Some(text) = incoming { paste = Some((self.global_selection.range(rope), text)); }
-                        if self.global_selection.anchor == self.global_selection.cursor {
-                            if pos == 0 && line > 0 && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace)) {
-                                let previous = rope.line(line - 1);
-                                let n = previous.len_chars();
-                                let width = if n >= 2 && previous.char(n - 2) == '\r' && previous.char(n - 1) == '\n' { 2 } else { 1 };
-                                join = Some(start.saturating_sub(width)..start);
-                            } else if pos == value.chars().count() && !suffix.is_empty() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Delete)) {
-                                join = Some(start + pos..end);
-                            }
-                        }
-                    }
-                    let output = egui::TextEdit::singleline(&mut value).id(id).font(font.clone())
-                        .frame(egui::Frame::NONE).desired_width(ui.available_width().max(200.0))
-                        .interactive(!truncated).show(ui);
-                    if output.response.changed() {
-                        edit = Some((start..end, format!("{value}{suffix}")));
-                    }
-                    if !truncated && (output.response.has_focus() || output.response.lost_focus()) && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
-                        if let Some(range) = output.cursor_range {
-                            let pos: usize = range.primary.index.into();
-                            split = Some(start + pos.min(value.chars().count()));
-                        }
-                    }
-                    if output.response.has_focus() || (line == active_line && output.response.clicked()) {
-                        if let Some(range) = output.cursor_range {
-                            let primary: usize = range.primary.index.into();
-                            let secondary: usize = range.secondary.index.into();
-                            cursor = Some((start + primary, start + secondary));
-                        }
-                    }
-                    if truncated { ui.label("Long line — use full editor"); }
-                });
+        self.virtual_first = first;
+        let window = rustnote::viewport::ViewportWindow::new(&self.active_doc().text, first, count, 0);
+        let mut value = window.text.clone();
+        let id = ui.make_persistent_id(("virtual_multiline", self.active, first));
+        let height = ui.available_height();
+        let wrap = self.word_wrap;
+        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+            let mut job = egui::text::LayoutJob::default();
+            job.wrap.max_width = if wrap { width } else { f32::INFINITY };
+            job.append(text.as_str(), 0.0, egui::TextFormat { font_id: font.clone(), color: ui.visuals().text_color(), ..Default::default() });
+            ui.fonts_mut(|fonts| fonts.layout_job(job))
+        };
+        let mut cursor = None;
+        egui::ScrollArea::new([!wrap, true]).auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(format!("Lines {}–{} / {}", first + 1, window.lines.end, total));
+            let output = egui::TextEdit::multiline(&mut value).id(id)
+                .frame(egui::Frame::NONE).layouter(&mut layouter)
+                .min_size(egui::vec2(ui.available_width(), height)).desired_width(f32::INFINITY).show(ui);
+            if let Some(range) = output.cursor_range {
+                let primary: usize = range.primary.index.into();
+                let secondary: usize = range.secondary.index.into();
+                cursor = Some((window.chars.start + primary, window.chars.start + secondary));
             }
         });
-        if let Some((range, value)) = edit { self.active_doc_mut().replace_range(range, &value); }
-        if let Some(range) = join {
-            let pos = range.start;
-            if self.active_doc_mut().replace_range(range, "") { cursor = Some((pos, pos)); }
-        }
-        if let Some(pos) = split {
-            if self.active_doc_mut().replace_range(pos..pos, "\n") {
-                cursor = Some((pos + 1, pos + 1));
-            }
-        }
-        if let Some((range, text)) = paste {
-            let pos = range.start + text.chars().count();
-            if self.active_doc_mut().replace_range(range, &text) { cursor = Some((pos, pos)); }
-        }
-        if let Some((start, end, shift)) = extend {
-            cursor = Some((end, if shift { self.global_selection.anchor } else { start }));
-        }
+        if value != window.text { self.active_doc_mut().replace_range(window.chars, &value); }
         if let Some((primary, secondary)) = cursor {
             let len = self.active_doc().text.len_chars();
             self.cursor = primary.min(len);
@@ -167,7 +119,7 @@ impl RustNote {
         let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options, self.word_wrap);
         if self.search_key.as_ref() != Some(&key) {
             self.large_search.clear();
-            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap {
+            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 {
                 self.large_search = rustnote::search::rope_line_matches(&self.active_doc().text, &self.query, self.search_options);
                 self.search_ranges.clear();
                 self.search_key = Some(key);
@@ -413,7 +365,7 @@ impl eframe::App for RustNote {
                         | ui.checkbox(&mut self.search_options.whole_word, "Whole word").changed();
                     if changed { self.match_index = None; }
                     self.refresh_search();
-                    let count = if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap { self.large_search.len() } else { self.search_ranges.len() };
+                    let count = if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 { self.large_search.len() } else { self.search_ranges.len() };
                     self.match_index = self.match_index.filter(|&i| i < count);
                     if count > 0 {
                         if ui.button("Previous").clicked() {
@@ -431,7 +383,7 @@ impl eframe::App for RustNote {
         }
 
         egui::CentralPanel::default().show(root, |ui| {
-            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap {
+            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 {
                 self.editor_buffer = String::new();
                 self.buffer_key = None;
                 self.layout_cache = None;
