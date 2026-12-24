@@ -1,0 +1,188 @@
+use eframe::egui;
+use rustnote::{document::Document, search::{find_all, replace_all}};
+
+#[derive(PartialEq, Clone, Copy)]
+enum Theme { Dark, Light }
+
+struct RustNote {
+    tabs: Vec<Document>,
+    active: usize,
+    theme: Theme,
+    search_open: bool,
+    query: String,
+    replacement: String,
+    info: String,
+    line_numbers: bool,
+}
+
+impl Default for RustNote {
+    fn default() -> Self {
+        Self {
+            tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
+            search_open: false, query: String::new(), replacement: String::new(),
+            info: "Ready".into(), line_numbers: true,
+        }
+    }
+}
+
+impl RustNote {
+    fn new_tab(&mut self) {
+        self.tabs.push(Document::blank());
+        self.active = self.tabs.len() - 1;
+    }
+
+    fn active_doc(&self) -> &Document { &self.tabs[self.active] }
+    fn active_doc_mut(&mut self) -> &mut Document { &mut self.tabs[self.active] }
+
+    fn open_file(&mut self) {
+        let Some(path) = rfd::FileDialog::new().pick_file() else { return; };
+        match Document::open(&path) {
+            Ok(doc) => { self.tabs.push(doc); self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
+            Err(error) => self.info = format!("Open failed: {error}"),
+        }
+    }
+
+    fn save_file(&mut self, save_as: bool) {
+        let path = if save_as || self.active_doc().path.is_none() {
+            rfd::FileDialog::new().save_file()
+        } else {
+            self.active_doc().path.clone()
+        };
+        let Some(path) = path else { return; };
+        match self.active_doc_mut().save_as(path) {
+            Ok(()) => self.info = "Saved".into(),
+            Err(error) => self.info = format!("Save failed: {error}"),
+        }
+    }
+
+    fn close_tab(&mut self, index: usize) {
+        if self.tabs[index].dirty {
+            self.info = "Unsaved changes: save before closing the tab".into();
+            return;
+        }
+        self.tabs.remove(index);
+        if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
+        self.active = self.active.min(self.tabs.len() - 1);
+    }
+
+    fn shortcuts(&mut self, ctx: &egui::Context) {
+        let command = egui::Modifiers::COMMAND;
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::N)) { self.new_tab(); }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) { self.open_file(); }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) { self.save_file(false); }
+        if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) { self.save_file(true); }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::F)) { self.search_open = true; }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::H)) { self.search_open = true; }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::Z)) { self.active_doc_mut().undo(); }
+        if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::Z)) { self.active_doc_mut().redo(); }
+        if ctx.input_mut(|input| input.consume_key(command, egui::Key::Y)) { self.active_doc_mut().redo(); }
+    }
+}
+
+impl eframe::App for RustNote {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.shortcuts(ctx);
+        match self.theme {
+            Theme::Dark => ctx.set_visuals(egui::Visuals::dark()),
+            Theme::Light => ctx.set_visuals(egui::Visuals::light()),
+        }
+
+        egui::TopBottomPanel::top("menu").show(ctx, |ui| {
+            egui::MenuBar::new().ui(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    if ui.button("New  Ctrl+N").clicked() { self.new_tab(); ui.close(); }
+                    if ui.button("Open…  Ctrl+O").clicked() { self.open_file(); ui.close(); }
+                    if ui.button("Save  Ctrl+S").clicked() { self.save_file(false); ui.close(); }
+                    if ui.button("Save As…").clicked() { self.save_file(true); ui.close(); }
+                    if ui.button("Close tab").clicked() { self.close_tab(self.active); ui.close(); }
+                });
+                ui.menu_button("Edit", |ui| {
+                    if ui.button("Undo").clicked() { self.active_doc_mut().undo(); ui.close(); }
+                    if ui.button("Redo").clicked() { self.active_doc_mut().redo(); ui.close(); }
+                    if ui.button("Find / Replace  Ctrl+F").clicked() { self.search_open = true; ui.close(); }
+                });
+                ui.menu_button("View", |ui| {
+                    ui.checkbox(&mut self.line_numbers, "Line numbers");
+                    if ui.selectable_label(self.theme == Theme::Dark, "Dark theme").clicked() { self.theme = Theme::Dark; ui.close(); }
+                    if ui.selectable_label(self.theme == Theme::Light, "Light theme").clicked() { self.theme = Theme::Light; ui.close(); }
+                });
+                ui.menu_button("Help", |ui| { ui.label("RustNote 0.1.0 • MIT License"); });
+            });
+        });
+
+        egui::TopBottomPanel::top("tabs").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                let mut close = None;
+                for (index, tab) in self.tabs.iter().enumerate() {
+                    let title = format!("{}{}", tab.title(), if tab.dirty { " ●" } else { "" });
+                    if ui.selectable_label(index == self.active, title).clicked() { self.active = index; }
+                    if ui.small_button("×").clicked() { close = Some(index); }
+                }
+                if ui.button("+").clicked() { self.new_tab(); }
+                if let Some(index) = close { self.close_tab(index); }
+            });
+        });
+
+        egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(&self.info);
+                ui.separator();
+                ui.label(format!("{} lines  •  {} chars  •  UTF-8",
+                    self.active_doc().line_count(), self.active_doc().char_count()));
+            });
+        });
+
+        if self.search_open {
+            egui::TopBottomPanel::top("search").show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Find:");
+                    ui.text_edit_singleline(&mut self.query);
+                    ui.label("Replace:");
+                    ui.text_edit_singleline(&mut self.replacement);
+                    if ui.button("Replace all").clicked() {
+                        let (updated, count) = replace_all(&self.active_doc().content(), &self.query, &self.replacement);
+                        self.active_doc_mut().replace_content(&updated);
+                        self.info = format!("Replaced {count} occurrence(s)");
+                    }
+                    if ui.button("Close").clicked() { self.search_open = false; }
+                });
+                if !self.query.is_empty() {
+                    ui.label(format!("{} match(es)", find_all(&self.active_doc().content(), &self.query).len()));
+                }
+            });
+        }
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            let mut edited = self.active_doc().content();
+            let lines = self.active_doc().line_count();
+            egui::ScrollArea::both().show(ui, |ui| {
+                ui.horizontal_top(|ui| {
+                    if self.line_numbers {
+                        ui.label(egui::RichText::new(
+                            (1..=lines).map(|n| n.to_string()).collect::<Vec<_>>().join("\n")
+                        ).monospace().weak());
+                    }
+                    let response = ui.add_sized(
+                        ui.available_size(),
+                        egui::TextEdit::multiline(&mut edited)
+                            .font(egui::TextStyle::Monospace)
+                            .code_editor()
+                            .desired_width(f32::INFINITY),
+                    );
+                    if response.changed() { self.active_doc_mut().replace_content(&edited); }
+                });
+            });
+        });
+    }
+}
+
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("RustNote")
+            .with_inner_size([1040.0, 720.0])
+            .with_min_inner_size([480.0, 320.0]),
+        ..Default::default()
+    };
+    eframe::run_native("RustNote", options, Box::new(|_| Ok(Box::new(RustNote::default()))))
+}
