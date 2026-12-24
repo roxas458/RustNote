@@ -33,6 +33,7 @@ struct RustNote {
     virtual_tab: Option<usize>,
     virtual_preview: bool,
     global_selection: rustnote::viewport::GlobalSelection,
+    large_search: Vec<std::ops::Range<usize>>,
 }
 
 impl Default for RustNote {
@@ -40,7 +41,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(),
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, virtual_first: 0, virtual_tab: None, virtual_preview: true, global_selection: Default::default(), large_search: Vec::new(),
         }
     }
 }
@@ -53,6 +54,16 @@ impl RustNote {
             self.virtual_tab = Some(self.active);
         }
         let total = self.active_doc().line_count();
+        if self.select_match {
+            self.select_match = false;
+            if let Some(range) = self.match_index.and_then(|i| self.large_search.get(i)).cloned() {
+                self.virtual_first = self.active_doc().text.char_to_line(range.start);
+                self.cursor = range.start;
+                self.global_selection.anchor = range.start;
+                self.global_selection.cursor = range.end;
+                self.virtual_preview = false;
+            }
+        }
         ui.checkbox(&mut self.virtual_preview, "Continuous preview (read-only)");
         if self.virtual_preview {
             let font = egui::FontId::monospace(self.font_size);
@@ -128,6 +139,14 @@ impl RustNote {
     fn refresh_search(&mut self) {
         let key = (self.active, self.active_doc().revision, self.query.clone(), self.search_options);
         if self.search_key.as_ref() != Some(&key) {
+            self.large_search.clear();
+            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap {
+                self.large_search = rustnote::search::rope_line_matches(&self.active_doc().text, &self.query, self.search_options);
+                self.search_ranges.clear();
+                self.search_key = Some(key);
+                self.match_index = None;
+                return;
+            }
             self.search_ranges = if self.query.is_empty() { Vec::new() } else {
                 matches(&self.active_doc().content(), &self.query, self.search_options)
             };
@@ -367,7 +386,7 @@ impl eframe::App for RustNote {
                         | ui.checkbox(&mut self.search_options.whole_word, "Whole word").changed();
                     if changed { self.match_index = None; }
                     self.refresh_search();
-                    let count = self.search_ranges.len();
+                    let count = if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap { self.large_search.len() } else { self.search_ranges.len() };
                     self.match_index = self.match_index.filter(|&i| i < count);
                     if count > 0 {
                         if ui.button("Previous").clicked() {
@@ -385,7 +404,7 @@ impl eframe::App for RustNote {
         }
 
         egui::CentralPanel::default().show(root, |ui| {
-            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.search_open && !self.word_wrap {
+            if self.active_doc().text.len_bytes() >= 4 * 1024 * 1024 && !self.word_wrap {
                 self.editor_buffer = String::new();
                 self.buffer_key = None;
                 self.layout_cache = None;
