@@ -1,30 +1,25 @@
 # RustNote
 
-A free, cross-platform text editor for Windows, Linux and macOS, built with Rust, egui/eframe, and Ropey.
+A lightweight, open-source text editor built with Rust, egui/eframe and Ropey. Windows and Linux builds are provided.
 
-## Version 0.1.0 (in development)
+## Version 0.1.0
 
-- Multiple documents and tabs
-- Open and save UTF-8 text files
-- Undo/redo, find and replace all
-- Line numbers, dark/light themes, status bar and keyboard shortcuts
-- Automated Windows x64, Linux and macOS build and test workflow
+- Unified text editor with tabs, line numbers and word wrap
+- Open and save UTF-8 files, undo/redo, find and replace
+- Dark/light themes, keyboard shortcuts and status bar
+- Unsaved-change confirmation and persistent preferences
+- Windows portable package, installer and optional Explorer integration
+- Linux x64 package
 
 ## Build and run
-
-Install a current stable Rust toolchain, then:
 
 ```sh
 cargo run --release
 cargo test --all-targets
 ```
 
-On Linux install platform development libraries required by eframe and file dialogs.
+Manual Windows and Linux builds are available through [GitHub Actions](https://github.com/roxas458/RustNote/actions).
 
-Windows builds are uploaded as artifacts in [GitHub Actions](https://github.com/roxas458/RustNote/actions).
+RustNote uses a Ropey document model and cached editor text. The unified editor lays out the full document; very large files can require substantial memory.
 
-## Roadmap
-
-Syntax highlighting, LSP, plugins, Git integration, efficient viewport-based editing, incremental Ropey editing, confirmation dialogs for unsaved changes.
-
-MIT licensed. The project is not affiliated with Microsoft or Notepad++.
+MIT licensed. Not affiliated with Microsoft or Notepad++.
