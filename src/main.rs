@@ -103,7 +103,12 @@ impl RustNote {
 
     fn save_file(&mut self, save_as: bool) {
         let path = if save_as || self.active_doc().path.is_none() {
-            rfd::FileDialog::new().save_file()
+            rfd::FileDialog::new()
+                .add_filter("Text documents", &["txt"])
+                .add_filter("All files", &["*"])
+                .set_file_name(self.active_doc().path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("Untitled.txt"))
+                .save_file()
+                .map(|mut path| { if path.extension().is_none() { path.set_extension("txt"); } path })
         } else {
             self.active_doc().path.clone()
         };
