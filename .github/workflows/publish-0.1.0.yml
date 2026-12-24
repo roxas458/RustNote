@@ -1,0 +1,31 @@
+name: Publish RustNote 0.1.0
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.1.0.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download verified release packages
+        run: |
+          gh run download 51606282788 --dir packages
+          find packages -type f
+      - name: Publish release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < <(find packages -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.tar.gz' \) -print0)
+          test "${#assets[@]}" -ge 3
+          if gh release view v0.1.0 >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.1.0 "${assets[@]}" --target 6f23bbfb39f55acf4c354618be36c8933e57b8ef --title "RustNote 0.1.0 — Initial Release" --notes "First public release of RustNote, a lightweight MIT-licensed Rust text editor with tabs, UTF-8 editing, undo/redo, find and replace, line numbers, word wrap, themes, Windows Explorer integration, and Windows/Linux packages." --latest
