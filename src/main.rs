@@ -28,6 +28,7 @@ struct RustNote {
     search_key: Option<(usize, u64, String, SearchOptions)>,
     search_ranges: Vec<std::ops::Range<usize>>,
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
+    applied_theme: Option<Theme>,
 }
 
 impl Default for RustNote {
@@ -35,7 +36,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None,
         }
     }
 }
@@ -183,6 +184,7 @@ impl eframe::App for RustNote {
                 _ => {}
             }
         }
+        if self.applied_theme != Some(self.theme) {
         match self.theme {
             Theme::Dark => {
                 let mut visuals = egui::Visuals::dark();
@@ -191,6 +193,8 @@ impl eframe::App for RustNote {
                 ctx.set_visuals(visuals);
             },
             Theme::Light => ctx.set_visuals(egui::Visuals::light()),
+        }
+            self.applied_theme = Some(self.theme);
         }
 
         egui::Panel::top("menu").show(root, |ui| {
@@ -307,7 +311,7 @@ impl eframe::App for RustNote {
             let options = self.search_options;
             let font = egui::FontId::monospace(self.font_size);
             let wrap = self.word_wrap;
-            let mut local_cache = self.layout_cache.take();
+            let mut local_cache = if query.is_empty() { self.layout_cache = None; None } else { self.layout_cache.take() };
             let layout_cache = &mut local_cache;
             let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
                 let mut job = egui::text::LayoutJob::default();
@@ -316,6 +320,10 @@ impl eframe::App for RustNote {
                 let highlight = egui::TextFormat { background: egui::Color32::from_rgb(240, 190, 65), color: egui::Color32::BLACK, ..normal.clone() };
                 let text = text.as_str();
                 let mut offset = 0;
+                if query.is_empty() {
+                    job.append(text, 0.0, normal);
+                    return ui.fonts_mut(|fonts| fonts.layout_job(job));
+                }
                 if !layout_cache.as_ref().is_some_and(|(t, q, o, _)| t == text && q == &query && *o == options) {
                     *layout_cache = Some((text.to_owned(), query.clone(), options, matches(text, &query, options)));
                 }
