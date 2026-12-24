@@ -71,3 +71,45 @@ mod cursor_tests {
         assert_eq!(window.local_cursor(0), None);
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GlobalSelection {
+    pub anchor: usize,
+    pub cursor: usize,
+}
+
+impl GlobalSelection {
+    pub fn range(self, rope: &Rope) -> Range<usize> {
+        let a = self.anchor.min(rope.len_chars());
+        let b = self.cursor.min(rope.len_chars());
+        a.min(b)..a.max(b)
+    }
+
+    pub fn visible_range(self, rope: &Rope, window: &ViewportWindow) -> Option<Range<usize>> {
+        let range = self.range(rope);
+        let start = range.start.max(window.chars.start);
+        let end = range.end.min(window.chars.end);
+        (start < end).then(|| start - window.chars.start..end - window.chars.start)
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+    #[test]
+    fn selection_crosses_windows() {
+        let rope = Rope::from_str("abc\n猫🌍\nlast");
+        let selection = GlobalSelection { anchor: 9, cursor: 2 };
+        assert_eq!(selection.range(&rope), 2..9);
+        let window = ViewportWindow::new(&rope, 1, 1, 0);
+        assert_eq!(selection.visible_range(&rope, &window), Some(0..3));
+    }
+
+    #[test]
+    fn bounded_window_in_large_document() {
+        let rope = Rope::from_str(&"0123456789\n".repeat(100_000));
+        let window = ViewportWindow::new(&rope, 50_000, 40, 10);
+        assert_eq!(window.lines, 49_990..50_050);
+        assert_eq!(window.text.len(), 660);
+    }
+}
