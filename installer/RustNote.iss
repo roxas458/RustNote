@@ -1,11 +1,11 @@
 [Setup]
 AppId=RustNote
 AppName=RustNote
-AppVersion=0.1.1
+AppVersion=0.1.2
 DefaultDirName={autopf}\RustNote
 DefaultGroupName=RustNote
 OutputDir=..\dist
-OutputBaseFilename=RustNote-0.1.1-Windows-x64-Setup
+OutputBaseFilename=RustNote-0.1.2-Windows-x64-Setup
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 Compression=lzma2
