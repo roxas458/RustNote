@@ -1,0 +1,33 @@
+name: Publish RustNote 0.1.2
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.1.2.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download verified CI artifacts
+        run: gh run download 52123897429 --dir packages
+      - name: Verify and publish release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < <(find packages -type f \( -name 'RustNote-0.1.2-Windows-x64-Setup.exe' -o -name 'RustNote-0.1.2-Windows-x64-Portable.zip' -o -name 'RustNote-0.1.2-Linux-x64.tar.gz' \) -print0)
+          if [ "${#assets[@]}" -ne 3 ]; then
+            echo "Expected exactly 3 release assets; found ${#assets[@]}"
+            find packages -type f
+            exit 1
+          fi
+          if gh release view v0.1.2 >/dev/null 2>&1; then
+            echo "Release v0.1.2 already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create v0.1.2 "${assets[@]}" --target 2a0b08eb6e3767c0b2d7a58311d5900e356bfe3b --title "RustNote 0.1.2 — Final Reliability Update" --notes "Final reliability update for RustNote. Includes safeguards against external file changes and cross-tab overwrites, improved deleted-file recovery, atomic preferences persistence, Unicode whole-word search fixes, tab and startup-file deduplication, safer exit handling, and additional regression coverage. Windows and Linux CI completed successfully. Please see CHANGELOG.md for details." --latest
