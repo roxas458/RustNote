@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1 — Unreleased
+
+- Enable native system clipboard integration.
+- Fix shifted keyboard shortcut precedence and stale search selection.
+- Prevent stale editor widget state after tab removal.
+- Avoid silently changing the selected save path.
+- Save through a temporary file before replacing the destination.
+- Improve Replace All performance and add regression tests.
+- Reuse the initial empty tab when opening a file.
+
+Validation: pending Windows and Linux builds.
+
+
 ## 0.1.0 — 2026-12-24
 
 ### Features
