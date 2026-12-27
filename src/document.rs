@@ -21,7 +21,9 @@ impl Document {
 
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
-        let text = Rope::from_reader(io::BufReader::new(fs::File::open(path)?))?;
+        let file = fs::File::open(path)?;
+        if !file.metadata()?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
+        let text = Rope::from_reader(io::BufReader::new(file))?;
         Ok(Self {
             path: Some(path.to_path_buf()), text: text.clone(),
             dirty: false, undo: VecDeque::new(), redo: Vec::new(), saved: text, revision: 0,
@@ -93,9 +95,17 @@ impl Document {
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref();
         let destination = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
+        if let Some(current) = &self.path {
+            let same = current == path || fs::canonicalize(current).ok().is_some_and(|p| fs::canonicalize(&destination).ok().as_ref() == Some(&p));
+            if same {
+                let disk = Rope::from_reader(io::BufReader::new(fs::File::open(&destination)?))?;
+                if disk != self.saved { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "File changed on disk; use Save As to preserve your edits")); }
+            }
+        }
         let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
         let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
         if let Ok(metadata) = fs::metadata(&destination) {
+            if !metadata.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
             if metadata.permissions().readonly() { return Err(io::Error::new(io::ErrorKind::PermissionDenied, "File is read-only")); }
             temporary.as_file().set_permissions(metadata.permissions())?;
         }
@@ -177,6 +187,25 @@ mod save_regressions {
         assert_eq!(fs::read_to_string(&path).unwrap(), "original");
         doc.save().unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "Привет 🌍");
+        assert!(!doc.dirty);
+    }
+}
+
+#[cfg(test)]
+mod external_change_tests {
+    use super::*;
+    #[test]
+    fn external_edit_is_not_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.txt");
+        fs::write(&path, "original").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        doc.replace_content("local");
+        fs::write(&path, "external").unwrap();
+        assert!(doc.save().is_err());
+        assert!(doc.dirty);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+        doc.save_as(dir.path().join("copy.txt")).unwrap();
         assert!(!doc.dirty);
     }
 }
