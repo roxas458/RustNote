@@ -92,9 +92,20 @@ impl Document {
 
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> io::Result<()> {
         let path = path.as_ref();
-        let mut file = io::BufWriter::new(fs::File::create(path)?);
-        self.text.write_to(&mut file)?;
-        io::Write::flush(&mut file)?;
+        let destination = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
+        let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        if let Ok(metadata) = fs::metadata(&destination) {
+            if metadata.permissions().readonly() { return Err(io::Error::new(io::ErrorKind::PermissionDenied, "File is read-only")); }
+            temporary.as_file().set_permissions(metadata.permissions())?;
+        }
+        {
+            let mut file = io::BufWriter::new(temporary.as_file_mut());
+            self.text.write_to(&mut file)?;
+            io::Write::flush(&mut file)?;
+        }
+        temporary.as_file().sync_all()?;
+        temporary.persist(&destination).map_err(|error| error.error)?;
         self.path = Some(path.to_path_buf());
         self.saved = self.text.clone();
         self.dirty = false;
@@ -148,5 +159,24 @@ mod tests {
         let mut d = Document::blank();
         d.replace_content("Привет\nこんにちは");
         assert_eq!(d.line_count(), 2);
+    }
+}
+
+#[cfg(test)]
+mod save_regressions {
+    use super::*;
+    #[test]
+    fn save_replaces_existing_file_and_preserves_dirty_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.txt");
+        fs::write(&path, "original").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        doc.replace_content("Привет 🌍");
+        assert!(doc.save_as(dir.path().join("missing").join("file.txt")).is_err());
+        assert!(doc.dirty);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "original");
+        doc.save().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "Привет 🌍");
+        assert!(!doc.dirty);
     }
 }
