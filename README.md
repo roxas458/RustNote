@@ -23,13 +23,13 @@ RustNote is a free, open-source desktop text editor for everyday writing and pla
 
 ## Download
 
-**Current release: v0.1.1**
+**Current release: v0.1.2**
 
 | Platform | Package | Download |
 | :--- | :--- | :--- |
-| Windows x64 | Installer (.exe) | [Download installer](https://github.com/roxas458/RustNote/releases/download/v0.1.1/RustNote-0.1.1-Windows-x64-Setup.exe) |
-| Windows x64 | Portable (.zip) | [Download portable](https://github.com/roxas458/RustNote/releases/download/v0.1.1/RustNote-0.1.1-Windows-x64-Portable.zip) |
-| Linux x64 | Archive (.tar.gz) | [Download archive](https://github.com/roxas458/RustNote/releases/download/v0.1.1/RustNote-0.1.1-Linux-x64.tar.gz) |
+| Windows x64 | Installer (.exe) | [Download installer](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Windows-x64-Setup.exe) |
+| Windows x64 | Portable (.zip) | [Download portable](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Windows-x64-Portable.zip) |
+| Linux x64 | Archive (.tar.gz) | [Download archive](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Linux-x64.tar.gz) |
 
 See [all releases](https://github.com/roxas458/RustNote/releases) for release notes and packages.
 
@@ -40,7 +40,7 @@ See [all releases](https://github.com/roxas458/RustNote/releases) for release no
 
 Windows binaries are currently unsigned, so Windows may display a SmartScreen warning.
 
-## What's new in 0.1.1
+## What's new in 0.1.2
 
 - Native system clipboard integration for copying, cutting and pasting between applications.
 - Corrected Save As and Redo keyboard shortcuts.
