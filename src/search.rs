@@ -49,8 +49,14 @@ pub fn matches(text: &str, query: &str, options: SearchOptions) -> Vec<std::ops:
 
 pub fn replace_with_options(text: &str, query: &str, replacement: &str, options: SearchOptions) -> (String, usize) {
     let ranges = matches(text, query, options);
-    let mut result = text.to_owned();
-    for range in ranges.iter().rev() { result.replace_range(range.clone(), replacement); }
+    let mut result = String::with_capacity(text.len());
+    let mut offset = 0;
+    for range in &ranges {
+        result.push_str(&text[offset..range.start]);
+        result.push_str(replacement);
+        offset = range.end;
+    }
+    result.push_str(&text[offset..]);
     (result, ranges.len())
 }
 
@@ -102,5 +108,17 @@ mod rope_search_tests {
     fn global_unicode_offsets() {
         let rope = ropey::Rope::from_str("猫 test\nTEST testx\n");
         assert_eq!(rope_line_matches(&rope, "test", SearchOptions { match_case: false, whole_word: true }), vec![2..6, 7..11]);
+    }
+}
+
+#[cfg(test)]
+mod replacement_regressions {
+    use super::*;
+    #[test]
+    fn expanding_and_deleting_unicode_matches() {
+        let options = SearchOptions::default();
+        assert_eq!(replace_with_options("猫a猫b猫", "猫", "🌍🌍", options), ("🌍🌍a🌍🌍b🌍🌍".into(), 3));
+        assert_eq!(replace_with_options("猫a猫b猫", "猫", "", options), ("ab".into(), 3));
+        assert_eq!(replace_with_options("a".repeat(10000).as_str(), "a", "bb", options), ("bb".repeat(10000), 10000));
     }
 }
