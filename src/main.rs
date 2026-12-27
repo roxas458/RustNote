@@ -30,6 +30,7 @@ struct RustNote {
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
     applied_theme: Option<Theme>,
     editor_generation: u64,
+    search_input_ids: Vec<egui::Id>,
 }
 
 impl Default for RustNote {
@@ -37,7 +38,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, editor_generation: 0,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, editor_generation: 0, search_input_ids: Vec::new(),
         }
     }
 }
@@ -168,6 +169,7 @@ impl RustNote {
         else if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) { self.save_file(false); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::F)) { self.search_open = true; }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::H)) { self.search_open = true; }
+        if self.search_open && ctx.memory(|m| m.focused()).is_some_and(|id| self.search_input_ids.contains(&id)) { return; }
         if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::Z)) { self.active_doc_mut().redo(); }
         else if ctx.input_mut(|input| input.consume_key(command, egui::Key::Z)) { self.active_doc_mut().undo(); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::Y)) { self.active_doc_mut().redo(); }
@@ -290,9 +292,11 @@ impl eframe::App for RustNote {
             egui::Panel::top("search").show(root, |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Find:");
-                    if ui.text_edit_singleline(&mut self.query).changed() { self.match_index = None; }
+                    let find_response = ui.text_edit_singleline(&mut self.query);
+                    if find_response.changed() { self.match_index = None; }
+                    self.search_input_ids = vec![find_response.id];
                     ui.label("Replace:");
-                    ui.text_edit_singleline(&mut self.replacement);
+                    self.search_input_ids.push(ui.text_edit_singleline(&mut self.replacement).id);
                     if ui.button("Replace all").clicked() {
                         let (updated, count) = replace_with_options(&self.active_doc().content(), &self.query, &self.replacement, self.search_options);
                         self.active_doc_mut().replace_content(&updated);
