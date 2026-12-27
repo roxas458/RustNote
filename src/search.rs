@@ -1,3 +1,10 @@
+fn regex_syntax_word(c: char) -> bool {
+    // Match the Unicode word definition used by the regex engine.
+    static WORD: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let mut buffer = [0; 4];
+    WORD.get_or_init(|| regex::Regex::new(r"^\w$").expect("valid word regex")).is_match(c.encode_utf8(&mut buffer))
+}
+
 pub fn find_all(text: &str, query: &str) -> Vec<usize> {
     if query.is_empty() { return Vec::new(); }
     text.match_indices(query).map(|(byte, _)| byte).collect()
@@ -37,7 +44,7 @@ pub fn matches(text: &str, query: &str, options: SearchOptions) -> Vec<std::ops:
     let pattern = regex::escape(query);
     let Ok(regex) = regex::RegexBuilder::new(&pattern)
         .case_insensitive(!options.match_case).build() else { return Vec::new(); };
-    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let word = regex_syntax_word;
     regex.find_iter(text).filter_map(|m| {
         let range = m.range();
         if options.whole_word &&
@@ -88,7 +95,7 @@ pub fn rope_line_matches(rope: &ropey::Rope, query: &str, options: SearchOptions
         let mut byte = 0;
         let mut chars = 0;
         for m in regex.find_iter(&text) {
-            let word = |c: char| c.is_alphanumeric() || c == '_';
+            let word = regex_syntax_word;
             if options.whole_word && (text[..m.start()].chars().next_back().is_some_and(word) || text[m.end()..].chars().next().is_some_and(word)) { continue; }
             chars += text[byte..m.start()].chars().count();
             let start = base + chars;
@@ -120,5 +127,15 @@ mod replacement_regressions {
         assert_eq!(replace_with_options("猫a猫b猫", "猫", "🌍🌍", options), ("🌍🌍a🌍🌍b🌍🌍".into(), 3));
         assert_eq!(replace_with_options("猫a猫b猫", "猫", "", options), ("ab".into(), 3));
         assert_eq!(replace_with_options("a".repeat(10000).as_str(), "a", "bb", options), ("bb".repeat(10000), 10000));
+    }
+}
+
+#[cfg(test)]
+mod combining_mark_tests {
+    use super::*;
+    #[test]
+    fn whole_word_does_not_split_combining_marks() {
+        let options = SearchOptions { match_case: true, whole_word: true };
+        assert_eq!(matches("e\u{301} e", "e", options), vec![4..5]);
     }
 }
