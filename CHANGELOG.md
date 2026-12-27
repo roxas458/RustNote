@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 — Unreleased
+## 0.1.2 — 2026-12-27
 
 - Protect documents against external modifications and cross-tab overwrites.
 - Allow saving deleted files again; recheck external changes before replacement.
@@ -12,7 +12,13 @@
 - Correct Unicode whole-word matching and current-line highlighting.
 - Add regression tests for external changes, deleted files, Unicode and history.
 
-Validation pending: manual Windows and Linux CI and desktop testing. Concurrent external writes cannot be completely excluded; large-file layout and unsigned packages remain limitations.
+### Validation
+
+- Windows x64 and Linux x64 CI completed successfully ([run 52123897429](https://github.com/roxas458/RustNote/actions/runs/52123897429)).
+- Published Windows installer, Windows portable ZIP and Linux x64 archive.
+- Release: [v0.1.2](https://github.com/roxas458/RustNote/releases/tag/v0.1.2).
+
+Known limitations: full-document layout can consume substantial memory for very large files; Windows packages are unsigned. Concurrent writes by external applications cannot be made fully race-free on every filesystem. Concurrent external writes cannot be completely excluded; large-file layout and unsigned packages remain limitations.
 
 ## 0.1.1 — 2026-12-27
 
