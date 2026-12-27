@@ -97,7 +97,7 @@ impl RustNote {
     fn open_file(&mut self) {
         let Some(path) = rfd::FileDialog::new().pick_file() else { return; };
         match Document::open(&path) {
-            Ok(doc) => { self.tabs.push(doc); self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
+            Ok(doc) => { if self.tabs.len() == 1 && self.tabs[0].path.is_none() && !self.tabs[0].dirty && self.tabs[0].char_count() == 0 { self.tabs[0] = doc; self.buffer_key = None; self.search_key = None; } else { self.tabs.push(doc); } self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
             Err(error) => self.info = format!("Open failed: {error}"),
         }
     }
@@ -109,7 +109,7 @@ impl RustNote {
                 .add_filter("All files", &["*"])
                 .set_file_name(self.active_doc().path.as_ref().and_then(|p| p.file_name()).and_then(|n| n.to_str()).unwrap_or("Untitled.txt"))
                 .save_file()
-                .map(|mut path| { if path.extension().is_none() { path.set_extension("txt"); } path })
+                
         } else {
             self.active_doc().path.clone()
         };
@@ -131,6 +131,8 @@ impl RustNote {
     fn remove_tab(&mut self, index: usize) {
         self.buffer_key = None;
         self.search_key = None;
+        self.select_match = false;
+        self.cursor = 0;
         self.tabs.remove(index);
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
@@ -141,12 +143,12 @@ impl RustNote {
         let command = egui::Modifiers::COMMAND;
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::N)) { self.new_tab(); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) { self.open_file(); }
-        if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) { self.save_file(false); }
         if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) { self.save_file(true); }
+        else if ctx.input_mut(|input| input.consume_key(command, egui::Key::S)) { self.save_file(false); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::F)) { self.search_open = true; }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::H)) { self.search_open = true; }
-        if ctx.input_mut(|input| input.consume_key(command, egui::Key::Z)) { self.active_doc_mut().undo(); }
         if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::Z)) { self.active_doc_mut().redo(); }
+        else if ctx.input_mut(|input| input.consume_key(command, egui::Key::Z)) { self.active_doc_mut().undo(); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::Y)) { self.active_doc_mut().redo(); }
     }
 }
@@ -388,11 +390,12 @@ impl eframe::App for RustNote {
                         self.active_doc_mut().replace_content(&edited);
                         self.buffer_key = Some((self.active, self.active_doc().revision));
                         self.match_index = None;
+                        self.select_match = false;
                     }
                     if let Some(range) = output.cursor_range { self.cursor = range.primary.index.into(); }
                     if self.select_match {
                         self.select_match = false;
-                        if let Some(range) = self.search_ranges.get(self.match_index.unwrap_or(usize::MAX)) {
+                        if let Some(range) = self.search_ranges.get(self.match_index.unwrap_or(usize::MAX)).filter(|r| edited.is_char_boundary(r.start) && edited.is_char_boundary(r.end)) {
                             let start = edited[..range.start].chars().count();
                             let end = edited[..range.end].chars().count();
                             output.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(
