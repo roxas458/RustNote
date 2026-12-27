@@ -98,7 +98,7 @@ impl Document {
         let destination = if path.is_symlink() { fs::canonicalize(path)? } else { path.to_path_buf() };
         if let Some(current) = &self.path {
             let same = current == path || fs::canonicalize(current).ok().is_some_and(|p| fs::canonicalize(&destination).ok().as_ref() == Some(&p));
-            if same {
+            if same && destination.try_exists()? {
                 if !fs::metadata(&destination)?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
                 let disk = Rope::from_reader(io::BufReader::new(fs::File::open(&destination)?))?;
                 if disk != self.saved { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "File changed on disk; use Save As to preserve your edits")); }
@@ -117,6 +117,14 @@ impl Document {
             io::Write::flush(&mut file)?;
         }
         temporary.as_file().sync_all()?;
+        if let Some(current) = &self.path {
+            let same = current == path || fs::canonicalize(current).ok().is_some_and(|p| fs::canonicalize(&destination).ok().as_ref() == Some(&p));
+            if same && destination.try_exists()? {
+                if !fs::metadata(&destination)?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
+                let disk = Rope::from_reader(io::BufReader::new(fs::File::open(&destination)?))?;
+                if disk != self.saved { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "File changed during save; use Save As")); }
+            }
+        }
         temporary.persist(&destination).map_err(|error| error.error)?;
         self.path = Some(path.to_path_buf());
         self.saved = self.text.clone();
@@ -236,5 +244,21 @@ mod additional_regressions {
         d.replace_content("data");
         assert!(d.save_as(dir.path()).is_err());
         assert!(d.dirty);
+    }
+}
+
+#[cfg(test)]
+mod deleted_file_regression {
+    use super::*;
+    #[test]
+    fn deleted_file_can_be_saved_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("text.txt");
+        fs::write(&path, "old").unwrap();
+        let mut doc = Document::open(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        doc.replace_content("new");
+        doc.save().unwrap();
+        assert_eq!(fs::read_to_string(path).unwrap(), "new");
     }
 }
