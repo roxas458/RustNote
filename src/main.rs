@@ -83,9 +83,14 @@ impl RustNote {
     fn persist_preferences(&self) -> std::io::Result<()> {
         let Some(path) = Self::preferences_path() else { return Ok(()); };
         if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
-        std::fs::write(path, format!("theme={}\nline_numbers={}\nfont_size={}\nmatch_case={}\nwhole_word={}\nword_wrap={}\n",
+        let parent = path.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "Invalid preferences path"))?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        std::io::Write::write_all(&mut temporary, format!("theme={}\nline_numbers={}\nfont_size={}\nmatch_case={}\nwhole_word={}\nword_wrap={}\n",
             if self.theme == Theme::Light { "light" } else { "dark" },
-            self.line_numbers, self.font_size, self.search_options.match_case, self.search_options.whole_word, self.word_wrap))
+            self.line_numbers, self.font_size, self.search_options.match_case, self.search_options.whole_word, self.word_wrap).as_bytes())?;
+        temporary.as_file().sync_all()?;
+        temporary.persist(path).map_err(|e| e.error)?;
+        Ok(())
     }
 
     fn new_tab(&mut self) {
@@ -121,6 +126,11 @@ impl RustNote {
             self.active_doc().path.clone()
         };
         let Some(path) = path else { return; };
+        let canonical = std::fs::canonicalize(&path).ok();
+        if self.tabs.iter().enumerate().any(|(i, doc)| i != self.active && doc.path.as_ref().is_some_and(|p| p == &path || canonical.as_ref().is_some_and(|c| std::fs::canonicalize(p).ok().as_ref() == Some(c)))) {
+            self.info = "Save failed: destination is open in another tab".into();
+            return;
+        }
         match self.active_doc_mut().save_as(path) {
             Ok(()) => self.info = "Saved".into(),
             Err(error) => self.info = format!("Save failed: {error}"),
@@ -244,7 +254,7 @@ impl eframe::App for RustNote {
                 if ui.button("Undo").clicked() { self.active_doc_mut().undo(); }
                 if ui.button("Redo").clicked() { self.active_doc_mut().redo(); }
                 ui.separator();
-                if ui.button("Find").clicked() { self.search_open = !self.search_open; }
+                if ui.button("Find").clicked() { self.search_open = !self.search_open; self.select_match = false; }
             });
         });
 
