@@ -51,6 +51,7 @@ impl RustNote {
             };
             self.search_key = Some(key);
             self.match_index = None;
+            self.select_match = false;
         }
     }
 
@@ -97,6 +98,11 @@ impl RustNote {
 
     fn open_file(&mut self) {
         let Some(path) = rfd::FileDialog::new().pick_file() else { return; };
+        let canonical = std::fs::canonicalize(&path).ok();
+        if let Some(index) = self.tabs.iter().position(|doc| doc.path.as_ref().is_some_and(|p| p == &path || canonical.as_ref().is_some_and(|c| std::fs::canonicalize(p).ok().as_ref() == Some(c)))) {
+            self.active = index;
+            return;
+        }
         match Document::open(&path) {
             Ok(doc) => { if self.tabs.len() == 1 && self.tabs[0].path.is_none() && !self.tabs[0].dirty && self.tabs[0].char_count() == 0 { self.tabs[0] = doc; self.buffer_key = None; self.search_key = None; self.editor_generation = self.editor_generation.wrapping_add(1); } else { self.tabs.push(doc); } self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
             Err(error) => self.info = format!("Open failed: {error}"),
@@ -283,7 +289,7 @@ impl eframe::App for RustNote {
                         self.match_index = None;
                         self.info = format!("Replaced {count} occurrence(s)");
                     }
-                    if ui.button("Close").clicked() { self.search_open = false; }
+                    if ui.button("Close").clicked() { self.search_open = false; self.select_match = false; }
                 });
                 ui.horizontal(|ui| {
                     let changed = ui.checkbox(&mut self.search_options.match_case, "Match case").changed()
@@ -343,7 +349,7 @@ impl eframe::App for RustNote {
                 ui.fonts_mut(|fonts| fonts.layout_job(job))
             };
             let editor_height = ui.available_height();
-            egui::ScrollArea::new([!self.word_wrap, true]).auto_shrink([false, false]).show(ui, |ui| {
+            egui::ScrollArea::new([!self.word_wrap, true]).id_salt(("document_scroll", self.editor_generation, self.active)).auto_shrink([false, false]).show(ui, |ui| {
                 ui.horizontal_top(|ui| {
                     let gutter = if self.line_numbers {
                         let width = (self.active_doc().line_count().to_string().len() as f32 + 2.0) * self.font_size;
@@ -371,6 +377,7 @@ impl eframe::App for RustNote {
                                 egui::pos2(output.response.rect.right(), y + self.font_size + 3.0)));
                         }
                         if row.ends_with_newline { logical_line += 1; }
+                        if logical_line > current_line { break; }
                     }
                     if highlight_rect.is_positive() {
                         let color = if self.theme == Theme::Dark { egui::Color32::from_rgb(40, 45, 51) } else { egui::Color32::from_rgb(225, 235, 245) };
