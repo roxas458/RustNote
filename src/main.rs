@@ -398,6 +398,13 @@ impl eframe::App for RustNote {
                             .layouter(&mut layouter)
                             .desired_width(if self.word_wrap { ui.available_width() } else { f32::INFINITY })
                             .show(ui);
+                    if output.response.changed() {
+                        self.active_doc_mut().replace_content(&edited);
+                        self.buffer_key = Some((self.active, self.active_doc().revision));
+                        self.match_index = None;
+                        self.select_match = false;
+                    }
+                    if let Some(range) = output.cursor_range { self.cursor = range.primary.index.into(); }
                     let current_line = self.active_doc().text.char_to_line(self.cursor.min(self.active_doc().text.len_chars()));
                     let mut logical_line = 0;
                     let mut highlight_rect = egui::Rect::NOTHING;
@@ -430,14 +437,7 @@ impl eframe::App for RustNote {
                             if first { line += 1; }
                         }
                     }
-                    if output.response.changed() {
-                        self.active_doc_mut().replace_content(&edited);
-                        self.buffer_key = Some((self.active, self.active_doc().revision));
-                        self.match_index = None;
-                        self.select_match = false;
-                    }
-                    if let Some(range) = output.cursor_range { self.cursor = range.primary.index.into(); }
-                    if self.select_match {
+                    if self.select_match && self.search_open {
                         self.select_match = false;
                         if let Some(range) = self.search_ranges.get(self.match_index.unwrap_or(usize::MAX)).filter(|r| edited.is_char_boundary(r.start) && edited.is_char_boundary(r.end)) {
                             let start = edited[..range.start].chars().count();
@@ -487,5 +487,5 @@ fn main() -> eframe::Result {
             .with_min_inner_size([480.0, 320.0]),
         ..Default::default()
     };
-    eframe::run_native("RustNote", options, Box::new(|_| { let mut app = RustNote::default(); app.load_preferences(); for arg in std::env::args_os().skip(1) { let path = std::path::PathBuf::from(arg); match Document::open(&path) { Ok(doc) => { if app.tabs.len() == 1 && app.tabs[0].path.is_none() && !app.tabs[0].dirty { app.tabs[0] = doc; } else { app.tabs.push(doc); } app.active = app.tabs.len() - 1; }, Err(error) => app.info = format!("Open failed: {error}"), } } Ok(Box::new(app)) }))
+    eframe::run_native("RustNote", options, Box::new(|_| { let mut app = RustNote::default(); app.load_preferences(); for arg in std::env::args_os().skip(1) { let path = std::path::PathBuf::from(arg); let canonical = std::fs::canonicalize(&path).ok(); if let Some(index) = app.tabs.iter().position(|doc| doc.path.as_ref().is_some_and(|p| p == &path || canonical.as_ref().is_some_and(|c| std::fs::canonicalize(p).ok().as_ref() == Some(c)))) { app.active = index; continue; } match Document::open(&path) { Ok(doc) => { if app.tabs.len() == 1 && app.tabs[0].path.is_none() && !app.tabs[0].dirty { app.tabs[0] = doc; } else { app.tabs.push(doc); } app.active = app.tabs.len() - 1; }, Err(error) => app.info = format!("Open failed: {error}"), } } Ok(Box::new(app)) }))
 }
