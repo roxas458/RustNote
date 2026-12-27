@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 — Unreleased
+## 0.1.1 — 2026-12-27
 
 - Enable native system clipboard integration.
 - Fix shifted keyboard shortcut precedence and stale search selection.
@@ -10,7 +10,13 @@
 - Improve Replace All performance and add regression tests.
 - Reuse the initial empty tab when opening a file.
 
-Validation: pending Windows and Linux builds.
+### Validation
+
+- Windows and Linux CI passed ([run 52118524250](https://github.com/roxas458/RustNote/actions/runs/52118524250)).
+- Windows runtime testing completed successfully according to the project maintainer.
+- Windows installer, portable ZIP and Linux archive published in [v0.1.1](https://github.com/roxas458/RustNote/releases/tag/v0.1.1).
+
+Known limitations: full-document layout can consume substantial memory for very large files; Windows packages remain unsigned.
 
 
 ## 0.1.0 — 2026-12-24
