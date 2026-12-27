@@ -21,6 +21,7 @@ impl Document {
 
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
+        if !fs::metadata(path)?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
         let file = fs::File::open(path)?;
         if !file.metadata()?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
         let text = Rope::from_reader(io::BufReader::new(file))?;
@@ -98,6 +99,7 @@ impl Document {
         if let Some(current) = &self.path {
             let same = current == path || fs::canonicalize(current).ok().is_some_and(|p| fs::canonicalize(&destination).ok().as_ref() == Some(&p));
             if same {
+                if !fs::metadata(&destination)?.is_file() { return Err(io::Error::new(io::ErrorKind::InvalidInput, "Not a regular file")); }
                 let disk = Rope::from_reader(io::BufReader::new(fs::File::open(&destination)?))?;
                 if disk != self.saved { return Err(io::Error::new(io::ErrorKind::AlreadyExists, "File changed on disk; use Save As to preserve your edits")); }
             }
@@ -207,5 +209,32 @@ mod external_change_tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "external");
         doc.save_as(dir.path().join("copy.txt")).unwrap();
         assert!(!doc.dirty);
+    }
+}
+
+#[cfg(test)]
+mod additional_regressions {
+    use super::*;
+    #[test]
+    fn history_branch_and_saved_state() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut d = Document::blank();
+        d.replace_content("a\r\n猫");
+        d.save_as(dir.path().join("text.txt")).unwrap();
+        d.replace_content("b");
+        assert!(d.undo());
+        assert!(!d.dirty);
+        d.replace_content("c");
+        assert!(!d.redo());
+        assert!(d.dirty);
+    }
+    #[test]
+    fn directory_is_not_a_document() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(Document::open(dir.path()).is_err());
+        let mut d = Document::blank();
+        d.replace_content("data");
+        assert!(d.save_as(dir.path()).is_err());
+        assert!(d.dirty);
     }
 }
