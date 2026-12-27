@@ -1,0 +1,29 @@
+name: Publish RustNote 0.1.1
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/publish-0.1.1.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Download verified release packages
+        run: gh run download 52118524250 --dir packages
+      - name: Publish release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < <(find packages -type f \( -name 'RustNote-0.1.1-*.exe' -o -name 'RustNote-0.1.1-*.zip' -o -name 'RustNote-0.1.1-*.tar.gz' \) -print0)
+          test "${#assets[@]}" -eq 3
+          if gh release view v0.1.1 >/dev/null 2>&1; then
+            echo "Release already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create v0.1.1 "${assets[@]}" --target 39e325d37dde7607b589cf6e55d0049bf571c79a --title "RustNote 0.1.1 — Stability & Bug Fixes" --notes "Maintenance release: native system clipboard support, corrected keyboard shortcuts, safer file saving, improved Replace All performance, search selection and tab-state fixes, and regression tests. Windows and Linux CI passed. Desktop clipboard behavior still requires runtime verification." --latest
