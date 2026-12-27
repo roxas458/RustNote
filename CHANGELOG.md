@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2 — Unreleased
+
+- Protect documents against external modifications and cross-tab overwrites.
+- Allow saving deleted files again; recheck external changes before replacement.
+- Reject non-regular files and directories.
+- Persist preferences atomically.
+- Deduplicate open files, including startup arguments.
+- Isolate tab scrolling and search-field undo shortcuts.
+- Offer Save All, Discard or Cancel on exit.
+- Correct Unicode whole-word matching and current-line highlighting.
+- Add regression tests for external changes, deleted files, Unicode and history.
+
+Validation pending: manual Windows and Linux CI and desktop testing. Concurrent external writes cannot be completely excluded; large-file layout and unsigned packages remain limitations.
+
 ## 0.1.1 — 2026-12-27
 
 - Enable native system clipboard integration.
