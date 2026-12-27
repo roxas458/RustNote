@@ -139,6 +139,7 @@ impl RustNote {
     }
 
     fn close_tab(&mut self, index: usize) {
+        if self.pending_close.is_some() { return; }
         if self.tabs[index].dirty {
             self.pending_close = Some(index);
             return;
@@ -185,10 +186,27 @@ impl eframe::App for RustNote {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             let result = rfd::MessageDialog::new()
                 .set_title("Unsaved documents")
-                .set_description("Discard all unsaved changes and exit RustNote?")
-                .set_buttons(rfd::MessageButtons::YesNo)
+                .set_description("Save all modified documents before exiting? Choose No to discard changes, or Cancel to keep editing.")
+                .set_buttons(rfd::MessageButtons::YesNoCancel)
                 .show();
-            if result == rfd::MessageDialogResult::Yes {
+            let should_exit = match result {
+                rfd::MessageDialogResult::Yes => {
+                    let previous = self.active;
+                    for index in 0..self.tabs.len() {
+                        if self.tabs[index].dirty {
+                            self.active = index;
+                            self.save_file(false);
+                            if self.tabs[index].dirty { break; }
+                        }
+                    }
+                    let saved = !self.tabs.iter().any(|d| d.dirty);
+                    if saved { self.active = previous; }
+                    saved
+                }
+                rfd::MessageDialogResult::No => true,
+                _ => false,
+            };
+            if should_exit {
                 self.exit_confirmed = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
