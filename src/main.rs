@@ -29,6 +29,7 @@ struct RustNote {
     search_ranges: Vec<std::ops::Range<usize>>,
     layout_cache: Option<(String, String, SearchOptions, Vec<std::ops::Range<usize>>)>,
     applied_theme: Option<Theme>,
+    editor_generation: u64,
 }
 
 impl Default for RustNote {
@@ -36,7 +37,7 @@ impl Default for RustNote {
         Self {
             tabs: vec![Document::blank()], active: 0, theme: Theme::Dark,
             search_open: false, query: String::new(), replacement: String::new(),
-            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None,
+            info: "Ready".into(), line_numbers: true, font_size: 14.0, pending_close: None, exit_confirmed: false, search_options: SearchOptions::default(), match_index: None, select_match: false, word_wrap: false, cursor: 0, editor_buffer: String::new(), buffer_key: None, search_key: None, search_ranges: Vec::new(), layout_cache: None, applied_theme: None, editor_generation: 0,
         }
     }
 }
@@ -97,7 +98,7 @@ impl RustNote {
     fn open_file(&mut self) {
         let Some(path) = rfd::FileDialog::new().pick_file() else { return; };
         match Document::open(&path) {
-            Ok(doc) => { if self.tabs.len() == 1 && self.tabs[0].path.is_none() && !self.tabs[0].dirty && self.tabs[0].char_count() == 0 { self.tabs[0] = doc; self.buffer_key = None; self.search_key = None; } else { self.tabs.push(doc); } self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
+            Ok(doc) => { if self.tabs.len() == 1 && self.tabs[0].path.is_none() && !self.tabs[0].dirty && self.tabs[0].char_count() == 0 { self.tabs[0] = doc; self.buffer_key = None; self.search_key = None; self.editor_generation = self.editor_generation.wrapping_add(1); } else { self.tabs.push(doc); } self.active = self.tabs.len() - 1; self.info = format!("Opened {}", path.display()); }
             Err(error) => self.info = format!("Open failed: {error}"),
         }
     }
@@ -134,6 +135,9 @@ impl RustNote {
         self.select_match = false;
         self.cursor = 0;
         self.tabs.remove(index);
+        self.layout_cache = None;
+        self.editor_generation = self.editor_generation.wrapping_add(1);
+
         if index < self.active { self.active -= 1; }
         if self.tabs.is_empty() { self.tabs.push(Document::blank()); }
         self.active = self.active.min(self.tabs.len() - 1);
@@ -141,6 +145,7 @@ impl RustNote {
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
         let command = egui::Modifiers::COMMAND;
+        if self.pending_close.is_some() { return; }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::N)) { self.new_tab(); }
         if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) { self.open_file(); }
         if ctx.input_mut(|input| input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::S)) { self.save_file(true); }
@@ -220,7 +225,7 @@ impl eframe::App for RustNote {
                     if ui.selectable_label(self.theme == Theme::Dark, "Dark theme").clicked() { self.theme = Theme::Dark; ui.close(); }
                     if ui.selectable_label(self.theme == Theme::Light, "Light theme").clicked() { self.theme = Theme::Light; ui.close(); }
                 });
-                ui.menu_button("Help", |ui| { ui.label("RustNote 0.1.0 • MIT License"); });
+                ui.menu_button("Help", |ui| { ui.label(concat!("RustNote ", env!("CARGO_PKG_VERSION"), " • MIT License")); });
             });
         });
 
@@ -344,7 +349,7 @@ impl eframe::App for RustNote {
                         let width = (self.active_doc().line_count().to_string().len() as f32 + 2.0) * self.font_size;
                         Some(ui.allocate_space(egui::vec2(width, 0.0)).1)
                     } else { None };
-                    let editor_id = ui.make_persistent_id(("editor", self.active));
+                    let editor_id = ui.make_persistent_id(("editor", self.editor_generation, self.active));
                     let row_background = ui.painter().add(egui::Shape::Noop);
                     let mut output = egui::TextEdit::multiline(&mut edited)
                             .frame(egui::Frame::NONE)
