@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3 — Unreleased
+
+- Add automatic vertical scrolling while dragging a text selection near the viewport edges.
+- Add horizontal selection scrolling when word wrap is disabled.
+- Scale scrolling speed with pointer distance and stop on mouse release.
+
+Validation pending: Windows and Linux CI and manual selection testing.
+
 ## 0.1.2 — 2026-12-27
 
 - Protect documents against external modifications and cross-tab overwrites.
