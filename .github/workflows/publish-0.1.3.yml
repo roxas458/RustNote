@@ -1,0 +1,37 @@
+name: Publish RustNote 0.1.3
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified CI artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download 52289627670 --name RustNote-Windows-x64 --dir windows
+          gh run download 52289627670 --name RustNote-Linux-x64 --dir linux
+      - name: Verify and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          assets=(
+            windows/RustNote-0.1.3-Windows-x64-Setup.exe
+            windows/RustNote-0.1.3-Windows-x64-Portable.zip
+            linux/RustNote-0.1.3-Linux-x64.tar.gz
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset" || { echo "Missing release asset: $asset"; exit 1; }
+          done
+          if gh release view v0.1.3 >/dev/null 2>&1; then
+            echo "Release v0.1.3 already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create v0.1.3 "${assets[@]}" --target ee3270d64dc3dd61ec722b660616ed47b9168f9b --title "RustNote 0.1.3 — Selection & Scrolling Fix" --notes "Fixes automatic editor scrolling while dragging a text selection near viewport edges. Includes vertical auto-scroll and horizontal auto-scroll when word wrap is disabled. Windows and Linux CI completed successfully. Please test selection behavior on your system." --latest
