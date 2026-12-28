@@ -23,13 +23,13 @@ RustNote is a free, open-source desktop text editor for everyday writing and pla
 
 ## Download
 
-**Current release: v0.1.2**
+**Current release: v0.1.3**
 
 | Platform | Package | Download |
 | :--- | :--- | :--- |
-| Windows x64 | Installer (.exe) | [Download installer](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Windows-x64-Setup.exe) |
-| Windows x64 | Portable (.zip) | [Download portable](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Windows-x64-Portable.zip) |
-| Linux x64 | Archive (.tar.gz) | [Download archive](https://github.com/roxas458/RustNote/releases/download/v0.1.2/RustNote-0.1.2-Linux-x64.tar.gz) |
+| Windows x64 | Installer (.exe) | [Download installer](https://github.com/roxas458/RustNote/releases/download/v0.1.3/RustNote-0.1.3-Windows-x64-Setup.exe) |
+| Windows x64 | Portable (.zip) | [Download portable](https://github.com/roxas458/RustNote/releases/download/v0.1.3/RustNote-0.1.3-Windows-x64-Portable.zip) |
+| Linux x64 | Archive (.tar.gz) | [Download archive](https://github.com/roxas458/RustNote/releases/download/v0.1.3/RustNote-0.1.3-Linux-x64.tar.gz) |
 
 See [all releases](https://github.com/roxas458/RustNote/releases) for release notes and packages.
 
@@ -39,6 +39,15 @@ See [all releases](https://github.com/roxas458/RustNote/releases) for release no
 - **Linux:** Extract the archive and launch the `rustnote` executable. System graphics and desktop libraries may be required.
 
 Windows binaries are currently unsigned, so Windows may display a SmartScreen warning.
+
+## What's new in 0.1.3
+
+- Added automatic vertical scrolling while dragging a text selection near the editor viewport edges.
+- Added horizontal auto-scrolling when word wrap is disabled.
+- Adjusted auto-scroll speed according to pointer distance from the viewport edge.
+- Stops auto-scrolling when the mouse button is released.
+
+Windows x64 and Linux x64 CI completed successfully. The project maintainer also manually verified the selection auto-scroll behavior on Windows.
 
 ## What's new in 0.1.2
 
