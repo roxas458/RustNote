@@ -398,6 +398,26 @@ impl eframe::App for RustNote {
                             .layouter(&mut layouter)
                             .desired_width(if self.word_wrap { ui.available_width() } else { f32::INFINITY })
                             .show(ui);
+                    // Keep the viewport moving while a mouse selection is dragged beyond its edges.
+                    if output.response.dragged_by(egui::PointerButton::Primary)
+                        && let Some(pointer) = ui.ctx().pointer_interact_pos()
+                    {
+                        let clip = ui.clip_rect();
+                        let dt = ui.input(|i| i.stable_dt).clamp(0.0, 0.05);
+                        let edge_speed = |p: f32, low: f32, high: f32| {
+                            if p < low + 16.0 { ((low + 16.0 - p) * 12.0).min(1200.0) }
+                            else if p > high - 16.0 { -((p - high + 16.0) * 12.0).min(1200.0) }
+                            else { 0.0 }
+                        };
+                        let delta = egui::vec2(
+                            if wrap { 0.0 } else { edge_speed(pointer.x, clip.left(), clip.right()) * dt },
+                            edge_speed(pointer.y, clip.top(), clip.bottom()) * dt,
+                        );
+                        if delta != egui::Vec2::ZERO {
+                            ui.scroll_with_delta(delta);
+                            ui.ctx().request_repaint();
+                        }
+                    }
                     if output.response.changed() {
                         self.active_doc_mut().replace_content(&edited);
                         self.buffer_key = Some((self.active, self.active_doc().revision));
