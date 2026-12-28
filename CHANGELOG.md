@@ -1,12 +1,19 @@
 # Changelog
 
-## 0.1.3 — Unreleased
+## 0.1.3 — 2026-12-28
 
 - Add automatic vertical scrolling while dragging a text selection near the viewport edges.
 - Add horizontal selection scrolling when word wrap is disabled.
 - Scale scrolling speed with pointer distance and stop on mouse release.
 
-Validation pending: Windows and Linux CI and manual selection testing.
+### Validation
+
+- Windows x64 and Linux x64 CI completed successfully ([run 52289627670](https://github.com/roxas458/RustNote/actions/runs/52289627670)).
+- Published Windows x64 installer, Windows x64 portable ZIP and Linux x64 archive.
+- Selection auto-scroll manually verified by the project maintainer on Windows.
+- Official release: [v0.1.3](https://github.com/roxas458/RustNote/releases/tag/v0.1.3).
+
+Known limitations: Windows packages are unsigned. The editor uses full-document layout, so very large files may require substantial memory. External concurrent file writes cannot be made fully race-free on every filesystem.
 
 ## 0.1.2 — 2026-12-27
 
